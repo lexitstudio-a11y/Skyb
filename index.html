@@ -398,6 +398,7 @@ function sermentColumn(col, n) {
   // serment vide (sans titre) : livre assombri
   // serment vide : le clic ouvre le panneau pour lui donner un nom (puis sa description) ; sinon sa page
   const slots = { [`0,${col}`]: { item: 'book', tooltip: sermentBookTooltip(n), look: () => ({ dim: !sermentSuffix(n) }),
+    notif: () => ({ days: null, alert: missingGoals(n).length > 0 }),   // point rouge : objectifs du round / de la saison à remplir
     action: () => sermentSuffix(n) ? (location.hash = `serment${n}`) : editSerment(n, renderGui) } };
   for (let i = 0; i < 3; i++)   // couleur relue à chaque affichage (elle change quand on nomme un serment) ; D.A test : pas de vitres
     slots[`${i + 1},${col}`] = { get pane() { return sermentPanes(n)[i]; }, when: () => da !== 'test' };
@@ -564,7 +565,8 @@ function sermentBookTooltip(n) {
   return () => {
     const desc = descLines(sermentInfo[n] && sermentInfo[n].description);
     if (!sermentSuffix(n)) return ['§a' + sermentTitle(n), '§7Serment vide.', '', '§eClique pour lui donner un nom !'];
-    return ['§a' + sermentTitle(n), ...(desc.length ? desc : ['§7Description à venir.']), '', '§eClique pour voir !'];
+    const miss = missingGoals(n);
+    return ['§a' + sermentTitle(n), ...(desc.length ? desc : ['§7Description à venir.']), ...(miss.length ? ['', '§cObjectifs à remplir :', ...miss] : []), '', '§eClique pour voir !'];
   };
 }
 
@@ -1546,11 +1548,11 @@ function daysToNextRound() {
   today.setHours(0, 0, 0, 0);
   return Math.round((toDate(addMonths(dates.start, r)) - today) / 864e5);
 }
-function missingGoals() {
+function missingGoals(only = null) {   // only : un seul serment (son livre sur la page des Pilliers)
   const r = currentRound();
   if (r == null) return [];
   const s = Math.ceil(r / 3), out = [];
-  for (const n of [1, 2, 3].filter(k => sermentSuffix(k)))
+  for (const n of [1, 2, 3].filter(k => sermentSuffix(k) && (only == null || k === only)))
     for (const [id, label] of [[`freres-${n}-round${r}`, `Round ${r}`], [`freres-${n}-saison${s}`, `Saison ${s}`]]) {
       const miss = [!resultGoal(id) && 'Résultat', !actionGoals[id] && 'Action', !identityGoals[id] && 'Identité'].filter(Boolean);
       if (miss.length) out.push(`§c${sermentPrefix(n)} - ${label} : §7${miss.join(', ')}`);
