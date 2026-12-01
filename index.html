@@ -1311,7 +1311,7 @@ const PAGES = {
       '1,4': { head: 'profile', tooltip: profileTooltip, action: editProfile },
       '2,1': { image: 'arbre_logo', tooltip: ['§aArbre de progression', ...LORE], open: 'progression' },
       '3,1': { image: 'arbres_progression', tooltip: () => ['§aRacines', LORE[0], '', ...arbresOverview(arbreLists()[0].trees), '', LORE[2]], open: 'arbres' },   // + avancement des arbres en cours (pas les terminés), sous Arbre de progression
-      '2,4': { item: 'book', tooltip: ['§aLes Pilliers Temporels', ...LORE], open: 'serments' },
+      '2,4': { item: 'book', tooltip: sermentsTooltip, open: 'serments', notif: sermentsNotif },   // pastilles : jours avant le prochain round, objectifs à remplir
       '2,5': {
         item: 'paper', open: 'todo',
         tooltip: () => [
@@ -1536,6 +1536,34 @@ function currentRound() {
   for (let r = 1; r <= 12; r++)
     if (today >= toDate(addMonths(dates.start, r - 1)) && today < toDate(addMonths(dates.start, r))) return r;
   return null;
+}
+// Pastilles des Pilliers Temporels (Profil) : jours avant le prochain round (gros point gris) et petit point rouge
+// si un serment nommé n'a pas tous ses objectifs (Résultat, Action, Identité) pour le round ou la saison en cours.
+function daysToNextRound() {
+  const r = currentRound();
+  if (r == null) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((toDate(addMonths(dates.start, r)) - today) / 864e5);
+}
+function missingGoals() {
+  const r = currentRound();
+  if (r == null) return [];
+  const s = Math.ceil(r / 3), out = [];
+  for (const n of [1, 2, 3].filter(k => sermentSuffix(k)))
+    for (const [id, label] of [[`freres-${n}-round${r}`, `Round ${r}`], [`freres-${n}-saison${s}`, `Saison ${s}`]]) {
+      const miss = [!resultGoal(id) && 'Résultat', !actionGoals[id] && 'Action', !identityGoals[id] && 'Identité'].filter(Boolean);
+      if (miss.length) out.push(`§c${sermentPrefix(n)} - ${label} : §7${miss.join(', ')}`);
+    }
+  return out;
+}
+function sermentsNotif() { return { days: daysToNextRound(), alert: missingGoals().length > 0 }; }
+function sermentsTooltip() {
+  const d = daysToNextRound(), miss = missingGoals();
+  return ['§aLes Pilliers Temporels', LORE[0],
+    ...(d != null ? ['', `§7Prochain round dans §f${d} jour${d > 1 ? 's' : ''}`] : []),
+    ...(miss.length ? ['', '§cObjectifs à remplir :', ...miss] : []),
+    '', LORE[2]];
 }
 // Saison en cours : boussole en bas à droite qui mène au round en cours (numérotée avec ce round).
 function roundCompass(n, k) {
@@ -2673,7 +2701,7 @@ function renderGui() {
 const TABS = [
   { page: 'progression', image: 'arbre_logo' },   // Arbre de progression (écran à part), au-dessus de Racines comme sur le Profil
   { page: 'arbres', image: 'arbres_progression' },
-  { page: 'serments', item: 'book' },
+  { page: 'serments', item: 'book', notif: sermentsNotif },   // mêmes pastilles que sur le Profil
   { page: 'todo', item: 'paper' },
   { page: 'agenda', item: 'clock_00' },
 ];
@@ -2696,7 +2724,7 @@ function drawTabs(ctx, S, L) {
     ctx.translate(cx * S, cy * S);
     ctx.scale(TAB_SCALE, TAB_SCALE);
     ctx.translate(-cx * S, -cy * S);
-    drawCell(ctx, { t: { image: t.image, item: t.item } }, 't', cx - 8, cy - 8, S, 'item');
+    drawCell(ctx, { t: { image: t.image, item: t.item, notif: t.notif } }, 't', cx - 8, cy - 8, S, 'item');
     if (active) { ctx.fillStyle = 'rgba(255, 255, 255, 0.35)'; ctx.fillRect((cx - 8) * S, (cy - 8) * S, 16 * S, 16 * S); }
     ctx.restore();
   });
@@ -2875,6 +2903,28 @@ function drawCell(ctx, slots, key, x, y, S, pass = null, corner = null) {
   if (count != null) {
     const txt = String(count);
     drawText(ctx, font, txt, x + 17 - textWidth(font, txt), y + 9, look.countColor || '#FFFFFF', S, true);
+  }
+  // slot.notif() = { days, alert } : gros point gris avec un nombre en haut à droite de la case, petit point rouge
+  // en haut à gauche (pixel art : coins coupés, contour sombre)
+  const notif = slot && slot.notif && slot.notif();
+  if (notif) {
+    const pr = (rx, ry, rw, rh, c) => { ctx.fillStyle = c; ctx.fillRect(rx * S, ry * S, rw * S, rh * S); };
+    const pill = (bx, by, bw, bh, fill, edge) => {
+      pr(bx + 1, by, bw - 2, bh, edge); pr(bx, by + 1, bw, bh - 2, edge);
+      pr(bx + 2, by + 1, bw - 4, bh - 2, fill); pr(bx + 1, by + 2, bw - 2, bh - 4, fill);
+    };
+    if (notif.days != null) {
+      const txt = String(notif.days), tw = textWidth(font, txt), bw = Math.max(12, tw + 5), bh = 12;
+      const bx = x + 16 - Math.floor(bw / 2), by = y - 7;   // centré sur le coin haut droit de la case
+      pill(bx, by, bw, bh, '#8B8B8B', '#2B2B2B');
+      pr(bx + 2, by + 1, bw - 4, 1, '#B5B5B5');   // reflet en haut
+      drawText(ctx, font, txt, bx + Math.floor((bw - tw) / 2) + 1, by + 2, '#FFFFFF', S, true);
+    }
+    if (notif.alert) {
+      const bx = x - 3, by = y - 3;
+      pill(bx, by, 6, 6, '#FF3B30', '#5A0A06');
+      pr(bx + 2, by + 1, 2, 1, '#FF8A80');
+    }
   }
 
   // Surbrillance blanche de la case survolée, comme en jeu.
