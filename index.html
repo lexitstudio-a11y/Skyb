@@ -2913,12 +2913,13 @@ function drawCell(ctx, slots, key, x, y, S, pass = null, corner = null) {
       pr(bx + 1, by, bw - 2, bh, edge); pr(bx, by + 1, bw, bh - 2, edge);
       pr(bx + 2, by + 1, bw - 4, bh - 2, fill); pr(bx + 1, by + 2, bw - 2, bh - 4, fill);
     };
-    if (notif.days != null) {
-      const txt = String(notif.days), tw = textWidth(font, txt), bw = Math.max(12, tw + 5), bh = 12;
-      const bx = x + 16 - Math.floor(bw / 2), by = y - 7;   // centré sur le coin haut droit de la case
-      pill(bx, by, bw, bh, '#8B8B8B', '#2B2B2B');
-      pr(bx + 2, by + 1, bw - 4, 1, '#B5B5B5');   // reflet en haut
-      drawText(ctx, font, txt, bx + Math.floor((bw - tw) / 2) + 1, by + 2, '#FFFFFF', S, true);
+    if (notif.days != null) {   // cercle en pixel art (11 px), nombre en petit (demi-taille) au centre
+      const txt = String(notif.days), d = 11, cx = x + 16 - 5, cy = y - 4;
+      const ring = [3, 7, 9, 9, 11, 11, 11, 9, 9, 7, 3];   // largeur de chaque rangée du disque
+      ring.forEach((w, i) => pr(cx + (d - w) / 2, cy + i, w, 1, '#2B2B2B'));
+      [5, 7, 7, 9, 9, 9, 7, 7, 5].forEach((w, i) => pr(cx + (d - w) / 2, cy + 1 + i, w, 1, i < 2 ? '#A8A8A8' : '#8B8B8B'));   // intérieur (reflet en haut)
+      const h = S / 2, tw = textWidth(font, txt) * h / S;   // texte à demi-échelle
+      drawText(ctx, font, txt, (cx + d / 2 - tw / 2 + 0.5) * S / h, (cy + 3.5) * S / h, '#FFFFFF', h, true);
     }
     if (notif.alert) {
       const bx = x - 3, by = y - 3;
