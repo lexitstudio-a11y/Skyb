@@ -6158,12 +6158,26 @@ function renderBilanGraph() {
     const name = type ? (BILANS[type] ? BILANS[type].label : '§7Journée Fantôme') : '§8Aucun bilan';
     // note de la journée (jauge 0-10), sous le type, dans la couleur de sa zone
     const ag = agendas.find(a => a.date === formatDate(date)), score = ag && ag.bilan && ag.bilan.score;
-    const lines = [`§f${formatDate(date)}`, name, ...(score != null && type !== 'repos' ? [`§7Note : ${'§' + (score <= 4 ? 'c' : score <= 7 ? 'a' : 'e')}${score}§7/10`] : [])];
-    const tw = Math.max(...lines.map(l => textWidth(font, l.replace(/§./g, '')))) + 8, th = lines.length * 10 + 4;
+    // puis, après un petit espace, le texte écrit dans le livre du bilan (« Pourquoi la journée a été mauvaise ? »…)
+    const texte = ag && ag.bilan && ag.bilan.texte ? ag.bilan.texte.trim() : '';
+    const lines = [`§f${formatDate(date)}`, name, ...(score != null && type !== 'repos' ? [`§7Note : ${'§' + (score <= 4 ? 'c' : score <= 7 ? 'a' : 'e')}${score}§7/10`] : []),
+      ...(texte ? [TIP_GAP, ...wrapText(texte, Math.min(160, g.w - 12)).map(l => '§7' + l)] : [])];
+    const tw = Math.max(...lines.map(l => l === TIP_GAP ? 0 : textWidth(font, l.replace(/§./g, '')))) + 8;
+    const th = lines.reduce((h, l) => h + (l === TIP_GAP ? 4 : 10), 0) + 4;
     const [x, y] = cellAt(stats.day);
-    const bx = Math.min(Math.max(g.x, x + c + 3), g.x + g.w - tw), by = Math.max(g.y + 1, Math.min(y - 2, g.y + g.h - th - 1));
+    // à droite du carré, sinon à gauche ; si elle ne tient d'aucun côté (téléphone) : en dessous (ou au-dessus),
+    // pour ne jamais cacher le carré
+    let bx, by;
+    if (x + c + 3 + tw <= g.x + g.w) bx = x + c + 3;
+    else if (x - 3 - tw >= g.x) bx = x - 3 - tw;
+    if (bx != null) by = Math.max(g.y + 1, Math.min(y - 2, g.y + g.h - th - 1));
+    else {
+      bx = Math.max(g.x, Math.min(x + c / 2 - tw / 2, g.x + g.w - tw));
+      by = y + c + 3 + th <= g.y + g.h ? y + c + 3 : Math.max(g.y + 1, y - 3 - th);
+    }
     fr(bx, by, tw, th, 'rgba(16, 0, 16, 0.92)');
-    lines.forEach((l, k) => drawText(ctx, font, l, bx + 4, by + 3 + k * 10, '#FFFFFF', S, true));
+    let ly = by + 3;
+    for (const l of lines) { if (l === TIP_GAP) { ly += 4; continue; } drawText(ctx, font, l, bx + 4, ly, '#FFFFFF', S, true); ly += 10; }
   }
   stats.layout = { S, ranges, back, g, n, legend, cell: { ox, oy, c, gap, lead }, from };
 }
