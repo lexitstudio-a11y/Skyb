@@ -4182,6 +4182,7 @@ addEventListener('keydown', ev => {
 // sa durée ; clic sur un bloc = renommer / supprimer. Molette = défiler dans la journée.
 const TB_KEY = 'timeblocks';
 const timeblocks = (() => { try { return JSON.parse(localStorage.getItem(TB_KEY)) || {}; } catch { return {}; } })();
+for (const k of Object.keys(timeblocks)) if (k.startsWith('template:')) delete timeblocks[k];   // template en cours de modification (page fermée)
 const TB_START = 5 * 60, TB_END = 24 * 60, TB_HOUR = 24, TB_SNAP = 15;   // de 5h à minuit, 24 px GUI par heure
 const TB_CONTENT = (TB_END - TB_START) * TB_HOUR / 60;
 const timeblockScreen = document.getElementById('timeblockScreen');
@@ -4204,7 +4205,9 @@ function randomColor() {
 }
 function saveTimeblocks() {
   for (const d of Object.keys(timeblocks)) if (!timeblocks[d].length) delete timeblocks[d];
-  try { localStorage.setItem(TB_KEY, JSON.stringify(timeblocks)); } catch {}
+  // sans le template en cours de modification (clé temporaire « template:id »)
+  const real = Object.fromEntries(Object.entries(timeblocks).filter(([k]) => !k.startsWith('template:')));
+  try { localStorage.setItem(TB_KEY, JSON.stringify(real)); } catch {}
   cloudChanged();
 }
 
@@ -4275,7 +4278,7 @@ function renderTimeblock() {
   // au-dessus de lui, qui descend juste de leur hauteur
   const roomPx = Math.floor((W - pw) / 2) * S - 8;
   const fitBs = Math.min(S - 1, Math.floor(roomPx / tplW)), side = fitBs >= 1;
-  const bs = side ? fitBs : Math.max(1, S - 1), top = side ? 0 : Math.ceil(46 * bs / S) + 2;
+  const bs = side ? fitBs : Math.max(1, S - 1), top = side ? 0 : Math.ceil((tb.tpl ? 0 : 70) * bs / S) + 2;   // 3 boutons ; aucun pendant la modification d'un template
   const ph = Math.min(H - 8 - top, TB_TOP + TB_CONTENT + 36);
   const px = Math.floor((W - pw) / 2), py = top + Math.max(4, Math.floor((H - top - ph) / 2));
   const grid = { x: px + 38, y: py + TB_TOP, w: pw - 38 - 8 - tray, h: ph - TB_TOP - 34 };
@@ -4288,21 +4291,21 @@ function renderTimeblock() {
   const yOf = m => grid.y + (m - TB_START) * TB_HOUR / 60 - tb.scroll;
 
   drawPanel(ctx, px, py, pw, ph, S);
-  drawText(ctx, font, 'Timeblock ' + tb.date, px + 8, py + 6, '#404040', S);
+  drawText(ctx, font, tbTitle(), px + 8, py + 6, '#404040', S);
   // Total discret des blocs « Deep Work » de la journée : en haut à gauche de l'écran (sous le titre si le
   // panneau prend toute la largeur, comme sur téléphone)
   const dwMin = tbBlocks().filter(b => b.deepWork).reduce((t, b) => t + b.fin - b.debut, 0);
   if (dwMin) {
     const dw = `Deep Work : ${Math.floor(dwMin / 60)}h${dwMin % 60 ? String(dwMin % 60).padStart(2, '0') : ''}`;
     const tw = textWidth(font, dw);
-    if (side && px >= tw + 8) drawText(ctx, font, dw, 4, Math.ceil(50 * bs / S) + 2, '#8C8C8C', S, true);   // sous les boutons des templates
+    if (side && px >= tw + 8) drawText(ctx, font, dw, 4, tb.tpl ? 4 : Math.ceil(74 * bs / S) + 2, '#8C8C8C', S, true);   // sous les boutons des templates
     else drawText(ctx, font, dw, px + 8, py + 16, '#707070', S);
   }
   // dessinés à l'échelle bs ; rectangles de clic convertis à l'échelle S du reste
   const tx0 = Math.round(4 * S / bs), ty0 = Math.round(2 * S / bs), k = bs / S;
-  drawButton(ctx, tx0, ty0, tplW, TPL_BTN[0], tb.hoverTpl === 'new', bs);
-  drawButton(ctx, tx0, ty0 + 24, tplW, TPL_BTN[1], tb.hoverTpl === 'find', bs);
-  const tplNew = [tx0 * k, ty0 * k, tplW * k, 20 * k], tplFind = [tx0 * k, (ty0 + 24) * k, tplW * k, 20 * k];
+  const tplRect = i => [tx0 * k, (ty0 + 24 * i) * k, tplW * k, 20 * k];
+  const [tplNew, tplFind, tplEdit] = tb.tpl ? [[-99, -99, 0, 0], [-99, -99, 0, 0], [-99, -99, 0, 0]] : [0, 1, 2].map(tplRect);
+  if (!tb.tpl) ['new', 'find', 'edit'].forEach((h, i) => drawButton(ctx, tx0, ty0 + 24 * i, tplW, TPL_BTN[i], tb.hoverTpl === h, bs));
   // Zone de la journée, creusée comme une case d'inventaire
   const fr = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x * S, y * S, w * S, h * S); };
   fr(grid.x - 1, grid.y - 1, grid.w + 2, grid.h + 2, '#FFFFFF');
@@ -4372,8 +4375,11 @@ function renderTimeblock() {
   const photo = [px + pw - 8 - 50, py + ph - 26, 50, 20];   // « Photo » en bas à droite
   const cal = [px + 8, py + ph - 26, 50, 20];               // « Agenda » en bas à gauche (export vers Google Agenda)
   drawButton(ctx, btn[0], btn[1], btn[2], 'Terminé', tb.hoverDone, S);
-  drawButton(ctx, photo[0], photo[1], photo[2], 'Photo', tb.hoverPhoto, S);
-  drawButton(ctx, cal[0], cal[1], cal[2], 'Agenda', tb.hoverCal, S);
+  if (tb.tpl) { photo[1] = cal[1] = -99; }   // template : pas d'export (pas de vraie date)
+  else {
+    drawButton(ctx, photo[0], photo[1], photo[2], 'Photo', tb.hoverPhoto, S);
+    drawButton(ctx, cal[0], cal[1], cal[2], 'Agenda', tb.hoverCal, S);
+  }
   // Bloc spécial de l'arbre : à droite de la journée, centré en hauteur (suit le doigt quand on le glisse dehors)
   let trayRect = null;
   if (tb.arbre) {
@@ -4386,7 +4392,7 @@ function renderTimeblock() {
       ctx.drawImage(T.orbe_xp, (bx + 3) * S, (by + 7) * S, 14 * S, 14 * S);
     }
   }
-  tb.layout = { S, grid, btn, photo, cal, yOf, tray: trayRect, orbs, tplNew, tplFind };
+  tb.layout = { S, grid, btn, photo, cal, yOf, tray: trayRect, orbs, tplNew, tplFind, tplEdit };
 }
 
 // --- « Photo » : image 1179 x 2556 (format d'écran d'iPhone) des blocs de la journée, pour un fond d'écran ---
@@ -4466,7 +4472,7 @@ async function drawTimeblockPhoto() {
 
   const px = 6, py = Math.round(H * 0.25), pw = W - 12, ph = Math.round(H * 0.865) - py;   // zone visible de l'écran verrouillé
   drawPanel(ctx, px, py, pw, ph, S);
-  drawText(ctx, font, 'Timeblock ' + tb.date, px + 8, py + 6, '#404040', S);
+  drawText(ctx, font, tbTitle(), px + 8, py + 6, '#404040', S);
   const grid = { x: px + 36, y: py + 19, w: pw - 36 - 7, h: ph - 19 - 8 };
   const hourH = grid.h * 60 / (end - start);
   const yOf = m => grid.y + (m - start) * hourH / 60;
@@ -4699,7 +4705,7 @@ function tbBlockAt(p) {
 // Titre d'un bloc (nouveau ou existant) sur un panneau ; retour ensuite au Timeblock.
 // --- Templates de journée : copie des blocs d'un Timeblock (nom donné sur un panneau), à réappliquer à une autre
 // journée depuis « Chercher un template de journée » (remplace les blocs de la journée affichée).
-const TPL_BTN = ['Créer un template de journée', 'Chercher un template de journée'];
+const TPL_BTN = ['Créer un template de journée', 'Chercher un template de journée', 'Modifier un template de journée'];
 const TPL_KEY = 'timeblock-templates';
 const dayTemplates = (() => { try { return JSON.parse(localStorage.getItem(TPL_KEY)) || []; } catch { return []; } })();
 function saveDayTemplates() {
@@ -4725,7 +4731,7 @@ function createDayTemplate() {
     onCancel: showTimeblock,
   });
 }
-function findDayTemplate() {
+function findDayTemplate(edit = false) {   // edit : « Modifier un template de journée » (un clic ouvre ses blocs)
   hideTimeblock();
   if (!dayTemplates.length) {
     openConfirm({ question: 'Templates de journée', detail: ['Aucun template pour l\'instant.', `Crée-en un avec « ${TPL_BTN[0]} ».`], choices: [{ label: 'Retour', action: showTimeblock }], onCancel: showTimeblock });
@@ -4733,11 +4739,28 @@ function findDayTemplate() {
   }
   const hours = t => `${fmtMin(Math.min(...t.blocs.map(b => b.debut)))} - ${fmtMin(Math.max(...t.blocs.map(b => b.fin)))}`;
   openConfirm({
-    question: 'Templates de journée', detail: [`Timeblock ${tb.date}`],
+    question: edit ? 'Modifier un template' : 'Templates de journée', detail: [edit ? 'Choisis le template à modifier.' : `Timeblock ${tb.date}`],
     buttonWidth: 110,
-    choices: [...dayTemplates.map(t => ({ label: fitText(`${t.nom} (${t.blocs.length})`, 200), action: () => templateMenu(t, hours(t)) })),
+    choices: [...dayTemplates.map(t => ({ label: fitText(`${t.nom} (${t.blocs.length})`, 200), action: () => edit ? editDayTemplate(t) : templateMenu(t, hours(t)) })),
       { label: '§7Retour', action: showTimeblock }],
     onCancel: showTimeblock,
+  });
+}
+// Modifier un template : ses blocs s'ouvrent dans le Timeblock (clé temporaire « template:id ») ; « Terminé » les
+// recopie dans le template puis rouvre le Timeblock de la journée d'où l'on vient.
+const tbTitle = () => tb.tpl ? 'Template : ' + fitText(tb.tpl.nom, 150) : 'Timeblock ' + tb.date;
+function editDayTemplate(t) {
+  const back = { date: tb.date, onClose: tb.onClose }, key = 'template:' + t.id;
+  timeblocks[key] = t.blocs.map(b => ({ ...b }));
+  tb.tpl = t;
+  openTimeblock(key, () => {
+    const blocs = (timeblocks[key] || []).map(tplBlock).sort((x, y) => x.debut - y.debut);
+    delete timeblocks[key];
+    saveTimeblocks();
+    tb.tpl = null;
+    if (blocs.length) { t.blocs = blocs; saveDayTemplates(); showToast({ title: 'Template modifié', text: t.nom }); }
+    else showToast({ title: 'Template inchangé', text: 'Un template ne peut pas être vide.' });
+    openTimeblock(back.date, back.onClose);
   });
 }
 function templateMenu(t, hours) {
@@ -5020,6 +5043,7 @@ timeblockCanvas.addEventListener('pointerdown', ev => {
   // preventDefault : sinon le clic reprend le focus au panneau qui vient de s'ouvrir (lettres tapées perdues)
   if (inRect(ev, tb.layout.tplNew, tb.layout.S)) { ev.preventDefault(); playClick(); tb.hoverTpl = null; createDayTemplate(); return; }
   if (inRect(ev, tb.layout.tplFind, tb.layout.S)) { playClick(); tb.hoverTpl = null; findDayTemplate(); return; }
+  if (inRect(ev, tb.layout.tplEdit, tb.layout.S)) { playClick(); tb.hoverTpl = null; findDayTemplate(true); return; }
   const orb = tbOrbAt(ev);
   if (orb && orb.prog) {   // pousse : écran de l'Arbre de progression relié (en cours ou terminé)
     const t = treeById(orb.block.prog);
@@ -5057,7 +5081,7 @@ timeblockCanvas.addEventListener('pointermove', ev => {
     const onBtn = inRect(ev, tb.layout.btn, tb.layout.S), onPhoto = inRect(ev, tb.layout.photo, tb.layout.S), onCal = inRect(ev, tb.layout.cal, tb.layout.S);
     if (onPhoto !== !!tb.hoverPhoto) { tb.hoverPhoto = onPhoto; renderTimeblock(); }
     if (onCal !== !!tb.hoverCal) { tb.hoverCal = onCal; renderTimeblock(); }
-    const onTpl = inRect(ev, tb.layout.tplNew, tb.layout.S) ? 'new' : inRect(ev, tb.layout.tplFind, tb.layout.S) ? 'find' : null;
+    const onTpl = inRect(ev, tb.layout.tplNew, tb.layout.S) ? 'new' : inRect(ev, tb.layout.tplFind, tb.layout.S) ? 'find' : inRect(ev, tb.layout.tplEdit, tb.layout.S) ? 'edit' : null;
     if (onTpl !== (tb.hoverTpl || null)) { tb.hoverTpl = onTpl; renderTimeblock(); }
     const onTray = tb.layout.tray && inRect(ev, tb.layout.tray, tb.layout.S), orb = tbOrbAt(ev);
     tbOrbTip(orb, ev);
