@@ -364,6 +364,7 @@ function periodTooltip(name, firstMonth, lastMonth) {
 function sermentSlots(n) {
   const slots = {
     // tête rouge à croix en bas à gauche : supprimer le serment (après confirmation)
+    '0,8': nextRoundCompass(),
     '5,0': { image: 'tete_x_rouge', tooltip: () => ['§cSupprimer le serment', `§7${sermentTitle(n)}`, '§7Son nom, sa description et les objectifs', '§7de ses saisons et rounds seront effacés.', '', '§eClique pour supprimer !'], action: () => deleteSerment(n) },
   };
   for (let i = 0; i < 4; i++) {
@@ -1361,6 +1362,7 @@ const PAGES = {
       ...sermentColumn(6, 3),
       '5,0': { item: 'name_tag', count: 3, tooltip: ['§aRenommer les Serments', ...LORE], open: 'renommer' },
       '5,8': { item: 'painting', tooltip: ['§aDurée des Serments', ...LORE], open: 'duree' },
+      '0,8': nextRoundCompass(),
       ...navSlots('main'),
     },
   },
@@ -1561,6 +1563,13 @@ function currentRound() {
 }
 // Pastilles des Pilliers Temporels (Profil) : jours avant le prochain round (gros point gris) et petit point rouge
 // si un serment nommé n'a pas tous ses objectifs (Résultat, Action, Identité) pour le round ou la saison en cours.
+// Boussole violette en haut à droite (Pilliers Temporels et pages des serments) : jours avant le prochain round.
+function nextRoundCompass() {
+  return {
+    image: 'boussole_violette', when: () => daysToNextRound() != null, count: () => daysToNextRound(),
+    tooltip: () => { const d = daysToNextRound(), r = currentRound(); return ['§aProchain round', `§7Round ${r + 1 <= 12 ? r + 1 : '—'} dans §f${d} jour${d > 1 ? 's' : ''}`, `§8Round ${r} en cours`]; },
+  };
+}
 function daysToNextRound() {
   const r = currentRound();
   if (r == null) return null;
@@ -2208,7 +2217,7 @@ const FILES = [
   'generic_54', 'ascii', 'accented', 'black_stained_glass', 'normal',
   'diamond_sword', 'painting', 'book', 'writable_book', 'clock_00', 'bone',
   'name_tag', 'barrier', 'redstone_torch', 'cookie', 'paper',
-  'arrow', 'tete_plus', 'tete_plus_bleue', 'bouton_bois', 'bouton_pierre', 'jukebox', 'cadre_da', 'arbres_progression', 'steve', 'ender_pearl', 'boussole', 'oeil_ender', 'lingot_netherite', 'minecart_tnt', 'laisse', 'carte_vide', 'papier_agenda', 'book_gui', 'page_forward', 'page_forward_highlighted', 'page_backward', 'page_backward_highlighted', ...['blanche', 'rouge', 'orange', 'verte', 'jaune', 'fantome', 'repos'].map(c => `journee/${c}`), ...[1, 2, 3, 4, 5].map(n => `actions/${n}`), 'gold_ingot', 'tnt_top', 'tnt_side', 'blue_terracotta', 'green_terracotta', 'black_terracotta', 'cyan_terracotta', 'oak', 'button', 'button_highlighted', 'green_dye', 'lime_dye', 'lime_stained_glass', 'yellow_stained_glass', 'orange_stained_glass', 'red_stained_glass', 'tete_plus_verte', 'tete_plus_rouge', 'tete_x_rouge', 'tete_valider', 'bloc_rouge', 'bloc_vert', 'bloc_jaune', 'arbre_fini', 'arbre_en_cours', 'etape_valider', 'etape_devalider', 'fil', 'bouleau', 'pierre_fond', 'arbre_logo', 'orbe_xp', 'epingle', 'elytres', 'terminer', 'panneau', 'pousse', 'beacon', 'tournesol', ...['toile', 'enclume', 'pot', 'pepite', 'bloc_commande', 'minecart_tnt'].map(n => `arbres/${n}`),
+  'arrow', 'boussole_violette', 'tete_plus', 'tete_plus_bleue', 'bouton_bois', 'bouton_pierre', 'jukebox', 'cadre_da', 'arbres_progression', 'steve', 'ender_pearl', 'boussole', 'oeil_ender', 'lingot_netherite', 'minecart_tnt', 'laisse', 'carte_vide', 'papier_agenda', 'book_gui', 'page_forward', 'page_forward_highlighted', 'page_backward', 'page_backward_highlighted', ...['blanche', 'rouge', 'orange', 'verte', 'jaune', 'fantome', 'repos'].map(c => `journee/${c}`), ...[1, 2, 3, 4, 5].map(n => `actions/${n}`), 'gold_ingot', 'tnt_top', 'tnt_side', 'blue_terracotta', 'green_terracotta', 'black_terracotta', 'cyan_terracotta', 'oak', 'button', 'button_highlighted', 'green_dye', 'lime_dye', 'lime_stained_glass', 'yellow_stained_glass', 'orange_stained_glass', 'red_stained_glass', 'tete_plus_verte', 'tete_plus_rouge', 'tete_x_rouge', 'tete_valider', 'bloc_rouge', 'bloc_vert', 'bloc_jaune', 'arbre_fini', 'arbre_en_cours', 'etape_valider', 'etape_devalider', 'fil', 'bouleau', 'pierre_fond', 'arbre_logo', 'orbe_xp', 'epingle', 'elytres', 'terminer', 'panneau', 'pousse', 'beacon', 'tournesol', ...['toile', 'enclume', 'pot', 'pepite', 'bloc_commande', 'minecart_tnt'].map(n => `arbres/${n}`),
   'crafting_table_top', 'crafting_table_front', 'crafting_table_side',
   'barrel_top', 'barrel_side',
 ];
@@ -2529,6 +2538,9 @@ const MOBILE_PLACES = {
   // au-dessus du papier puis les blocs rouge, vert et jaune
   arbre: { '4,0': '9,0', '3,8': '8,4', '2,8': '7,4', '1,8': '6,4', '2,0': '2,0' },   // « Terminer quand même » : 2 cases sous la tête rouge
   etape: { '4,0': '9,0', '4,8': '9,4' },   // page d'une étape : livre au-dessus de l'étiquette, fil au-dessus de la bûche
+  // pages des serments : boussole violette (jours avant le prochain round) en haut à gauche, à côté des rounds
+  ...Object.fromEntries([1, 2, 3].map(n => [`serment${n}`, { '0,8': '0,0' }])),
+  serments: { '0,8': '0,2' },
 };
 // Pages construites pour chaque arbre (arbre-1, arbre-2…) : mêmes places à la main pour toutes.
 const placesId = id => /^arbre-\d+$/.test(id) ? 'arbre' : /^etape-/.test(id) ? 'etape' : id;
@@ -2554,7 +2566,7 @@ const MOBILE_PLACES_DA2 = {
   // Profil : les 5 lignes ; cadre, tête, jukebox et perle de l'Ender passent dans le menu de la tête (en haut à gauche)
   main: { '2,4': '1,0', '2,1': '3,0', '3,1': '5,0', '2,5': '7,0', '2,6': '9,0', '3,5': '11,0' },   // (Profil jamais affiché sur téléphone)
   // Les Pilliers Temporels : un serment par ligne (livre à gauche, titre et description à droite), sans les vitres
-  serments: { '0,2': '2,0', '0,4': '4,0', '0,6': '6,0' },
+  serments: { '0,2': '2,0', '0,4': '4,0', '0,6': '6,0', '0,8': '0,2' },   // boussole violette : en haut au centre
 };
 const MOBILE_HIDE_DA2 = { main: ['0,0', '1,4', '5,0', '5,8'] };
 const MOBILE_LABELS_DA2 = {
