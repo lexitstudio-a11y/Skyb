@@ -5731,7 +5731,14 @@ function renderMiniTree() {
 // (première étape au bord gauche au plus, dernière au bord droit au moins).
 // Axe en travers de l'arbre figé : on ne fait défiler que le long des étapes (haut / bas, ou gauche / droite en bande).
 function clampMiniPan() {
-  if (!miniTree.horizontal) { miniTree.pan.x = 0; return; }
+  if (!miniTree.horizontal) {   // colonne (ordinateur) : pas plus haut que la 1re étape, pas plus bas que la dernière ;
+    miniTree.pan.x = 0;         // si tout tient dans la hauteur, l'arbre reste fixe (1re étape en haut)
+    if (!prog.etapes.length) return;
+    const ys = prog.etapes.map(e => e.y), areaH = Math.floor(miniTree.h / miniTree.S) - 10;
+    const max = -Math.min(...ys) * PROG_PITCH, min = Math.min(max, areaH - 52 - Math.max(...ys) * PROG_PITCH);
+    miniTree.pan.y = Math.max(min, Math.min(max, miniTree.pan.y));
+    return;
+  }
   miniTree.pan.y = 0;
   if (!prog.etapes.length) return;
   const ys = prog.etapes.map(e => e.y), areaW = Math.floor(miniTree.w / miniTree.S) - 10;
