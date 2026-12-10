@@ -362,7 +362,10 @@ function periodTooltip(name, firstMonth, lastMonth) {
 }
 // n = numéro du serment ; chaque saison / round ouvre sa page « Les 3 Frères ».
 function sermentSlots(n) {
-  const slots = {};
+  const slots = {
+    // tête rouge à croix en bas à gauche : supprimer le serment (après confirmation)
+    '5,0': { image: 'tete_x_rouge', tooltip: () => ['§cSupprimer le serment', `§7${sermentTitle(n)}`, '§7Son nom, sa description et les objectifs', '§7de ses saisons et rounds seront effacés.', '', '§eClique pour supprimer !'], action: () => deleteSerment(n) },
+  };
   for (let i = 0; i < 4; i++) {
     const k = i + 1;
     slots[`${2 + Math.floor(i / 2)},${1 + i % 2}`] = {
@@ -551,6 +554,23 @@ for (const [n, info] of Object.entries(sermentInfo))
 function sermentSuffix(n) {
   const info = sermentInfo[n];
   return info && info.suffix != null ? info.suffix : '';
+}
+// Supprime un serment : nom, description et objectifs (Résultat, Action, Identité) de toutes ses pages « Les 3 Frères ».
+function deleteSerment(n) {
+  openConfirm({
+    question: 'Supprimer ce serment ?', detail: [sermentTitle(n), '', 'Cette action est définitive.'],
+    noLabel: 'Annuler', yesLabel: `§cSupprimer le serment S ${n}`,
+    onYes: () => {
+      delete sermentInfo[n];
+      saveJSON(SERMENTS_KEY, sermentInfo);
+      const mine = k => k.startsWith(`freres-${n}-`);
+      for (const [goals, key] of [[resultGoals, RESULT_KEY], [actionGoals, ACTION_KEY], [identityGoals, IDENTITY_KEY]]) {
+        for (const k of Object.keys(goals)) if (mine(k)) delete goals[k];
+        saveJSON(key, goals);
+      }
+      location.hash = 'serments';
+    },
+  });
 }
 const sermentTitle = n => sermentSuffix(n) ? `${sermentPrefix(n)} - ${sermentSuffix(n)}` : sermentPrefix(n);
 function editSerment(n, after) {
