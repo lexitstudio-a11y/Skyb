@@ -5299,8 +5299,16 @@ function progSpots() {
   if (!prog.etapes.length) return [{ x: 0, y: 0, niveau: 1, parent: null }];
   const s = prog.etapes.find(e => e.id === pg.selected);
   if (!s) return [];
-  const p = { x: s.x, y: s.y + 1, niveau: s.niveau + 1, parent: s.id };   // plus de racines sur les côtés : seulement dessous
-  return progAt(p.x, p.y) ? [] : [p];
+  // dessous : étape suivante ; à droite : sous-arbre de l'étape sélectionnée (validé avec elle, voir subTree)
+  return [{ x: s.x, y: s.y + 1, niveau: s.niveau + 1, parent: s.id }, { x: s.x + 1, y: s.y, niveau: s.niveau + 1, parent: s.id, sub: true }]
+    .filter(p => !progAt(p.x, p.y));
+}
+// Sous-arbre d'une étape : l'étape posée à sa droite et toutes celles qui en descendent.
+function subTree(e) {
+  const out = [], kids = p => prog.etapes.filter(q => q.parent === p.id);
+  const stack = kids(e).filter(c => c.x === e.x + 1 && c.y === e.y);
+  while (stack.length) { const q = stack.pop(); out.push(q); stack.push(...kids(q)); }
+  return out;
 }
 
 function renderProg(st = pg) {
@@ -5644,6 +5652,8 @@ function buildEtapePages() {
         : { image: 'etape_valider', tooltip: ['§aValider', "§7L'étape est terminée.", '', '§eClique pour valider !'],
             action: () => {
               e.valide = formatDate(new Date());
+              // valider une étape valide aussi son sous-arbre (étapes à sa droite et leurs suites), sauf celles liées à un arbre
+              for (const q of subTree(e)) if (!q.valide && !blockArbre(q)) q.valide = e.valide;
               // retour à l'Arbre de progression, sur l'étape suivante : à gauche si elle existe et n'est pas validée,
               // sinon à droite, sinon celle du dessous (s'il n'y en a aucune, l'étape validée reste sélectionnée)
               const next = [[-1, 0], [1, 0], [0, 1]].map(([dx, dy]) => progAt(e.x + dx, e.y + dy)).find(q => q && !etapeDone(q));
@@ -5740,6 +5750,7 @@ function progTip(hit, ev, force) {
     pg.tipKey = key;
     const lines = hit.etape
       ? [`§a${hit.etape.titre}`, `§8Étape ${hit.etape.niveau}`, ...stepDesc(hit.etape.description), ...(etapeDone(hit.etape) ? [etapeDoneLine(hit.etape)] : []), ...(blockArbre(hit.etape) ? [`§7Arbre lié : §e${blockArbre(hit.etape).titre}`] : []), '', '§eClique pour ouvrir !']
+      : hit.spot.sub ? ['§aNouveau sous-arbre', `§7Un arbre dans l'arbre, à droite de l'étape.`, '§7Validé en même temps que l\'étape.', '', '§eClique pour le créer !']
       : hit.spot.parent ? ['§aNouvelle étape', `§7Étape ${hit.spot.niveau}`, '', '§eClique pour la créer !']
       : ['§aCréer son arbre de progression', '§7Créer votre plan en plusieurs étapes', '', '§eClique pour commencer !'];
     const R = guiRatio();
