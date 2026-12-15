@@ -5556,7 +5556,7 @@ function createStep(spot) {
   hideProg();
   openSign({
     title: spot.parent ? "Nom de l'étape" : 'Nom de la racine',
-    lines: 2, fixed: ['', '', '^^^^^^^^^^^^', `Étape ${spotNum(spot)}`],
+    lines: 3, fixed: ['', '', '', '^^^^^^^^^^^^'],   // 3 lignes pour le nom, sans « Étape n »
     initial: '',
     onCancel: showProg,
     onDone: text => {
@@ -5587,7 +5587,7 @@ function createStep(spot) {
 // Le lien est l'identifiant de l'arbre (etape.arbre), comme pour un bloc du Timeblock (voir blockArbre).
 function editEtapeTitle(e) {
   openSign({
-    title: "Renommer l'étape", lines: 2, fixed: ['', '', '^^^^^^^^^^^^', `Étape ${stepNum(e)}`], initial: wrapForSign(e.titre, 2),
+    title: "Renommer l'étape", lines: 3, fixed: ['', '', '', '^^^^^^^^^^^^'], initial: wrapForSign(e.titre, 3),
     onDone: text => { e.titre = text.split('\n').map(l => l.trim()).filter(Boolean).join(' ') || e.titre; saveProg(); },
   });
 }
