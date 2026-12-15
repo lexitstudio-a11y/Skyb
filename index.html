@@ -5303,6 +5303,27 @@ function progSpots() {
   return [{ x: s.x, y: s.y + 1, niveau: s.niveau + 1, parent: s.id }, { x: s.x + 1, y: s.y, niveau: s.niveau + 1, parent: s.id, sub: true }]
     .filter(p => !progAt(p.x, p.y));
 }
+// Numéro affiché d'une étape : ligne principale = son niveau ; sous-arbre = « numéro de l'étape d'où il part - rang »
+// (1re étape à droite de l'étape 5 = « 5-1 », celle en dessous = « 5-2 », un sous-arbre de 5-2 = « 5-2-1 »…).
+function stepLab(e, list) {
+  const q = e.parent && list.find(k => k.id === e.parent);
+  if (!q) return { prefix: '', n: e.niveau };
+  if (e.x === q.x + 1 && e.y === q.y) return { prefix: stepNum(q, list), n: 1 };   // à droite : nouveau sous-arbre
+  const l = stepLab(q, list);
+  return l.prefix ? { prefix: l.prefix, n: l.n + 1 } : { prefix: '', n: e.niveau };
+}
+function stepNum(e, list = (pg.view ? pg.view.etapes : prog.etapes).includes(e) ? (pg.view ? pg.view.etapes : prog.etapes) : prog.etapes) {
+  const l = stepLab(e, list);
+  return l.prefix ? `${l.prefix}-${l.n}` : String(l.n);
+}
+// Numéro d'un « + » (étape pas encore créée)
+function spotNum(spot) {
+  const q = spot.parent && prog.etapes.find(k => k.id === spot.parent);
+  if (!q) return String(spot.niveau);
+  if (spot.sub) return `${stepNum(q, prog.etapes)}-1`;
+  const l = stepLab(q, prog.etapes);
+  return l.prefix ? `${l.prefix}-${l.n + 1}` : String(spot.niveau);
+}
 // Sous-arbre d'une étape : l'étape posée à sa droite et toutes celles qui en descendent.
 function subTree(e) {
   const out = [], kids = p => prog.etapes.filter(q => q.parent === p.id);
@@ -5426,7 +5447,7 @@ function renderProg(st = pg) {
       ctx.drawImage(icon, (nx + 5) * S, (ny + 5) * S, 16 * S, 16 * S);
       ctx.imageSmoothingEnabled = false;
     }
-    const num = String(e.niveau);   // par-dessus l'item, assombri comme le fond si l'étape est validée
+    const num = stepNum(e, etapes);   // par-dessus l'item, assombri comme le fond si l'étape est validée
     drawText(ctx, font, num, nx + PROG_NODE - 3 - textWidth(font, num), ny + PROG_NODE - 10, done ? '#8C8C8C' : '#FFFFFF', S, true);
     // étape glissée par-dessus : cible d'un échange = case assombrie ; insertion au-dessus = barre jaune dans l'espace
     const drop = st.drag && st.drag.moved && st.drag.drop;
@@ -5457,7 +5478,7 @@ function renderProg(st = pg) {
   // Sous le fond : la prochaine étape à faire (pas forcément celle qui est sélectionnée)
   const s = !st.view && nextEtape();
   const info = st.view ? `Terminé le ${st.view.fin}`
-    : s ? `Prochaine étape (${s.niveau}) : ${s.titre}` : prog.etapes.length ? 'Toutes les étapes sont validées' : 'Touche le + pour commencer';
+    : s ? `Prochaine étape (${stepNum(s)}) : ${s.titre}` : prog.etapes.length ? 'Toutes les étapes sont validées' : 'Touche le + pour commencer';
   if (!mini) drawText(ctx, font, fitText(info, area.w), area.x, area.y + area.h + 7, '#404040', S);
   const back = mini ? [-99, -99, 0, 0] : [Math.floor(W / 2) - 40, py + ph + 4, 80, 20];
   if (!mini) drawButton(ctx, back[0], back[1], back[2], 'Retour', st.hover === 'back', S);
@@ -5535,7 +5556,7 @@ function createStep(spot) {
   hideProg();
   openSign({
     title: spot.parent ? "Nom de l'étape" : 'Nom de la racine',
-    lines: 2, fixed: ['', '', '^^^^^^^^^^^^', `Étape ${spot.niveau}`],
+    lines: 2, fixed: ['', '', '^^^^^^^^^^^^', `Étape ${spotNum(spot)}`],
     initial: '',
     onCancel: showProg,
     onDone: text => {
@@ -5566,7 +5587,7 @@ function createStep(spot) {
 // Le lien est l'identifiant de l'arbre (etape.arbre), comme pour un bloc du Timeblock (voir blockArbre).
 function editEtapeTitle(e) {
   openSign({
-    title: "Renommer l'étape", lines: 2, fixed: ['', '', '^^^^^^^^^^^^', `Étape ${e.niveau}`], initial: wrapForSign(e.titre, 2),
+    title: "Renommer l'étape", lines: 2, fixed: ['', '', '^^^^^^^^^^^^', `Étape ${stepNum(e)}`], initial: wrapForSign(e.titre, 2),
     onDone: text => { e.titre = text.split('\n').map(l => l.trim()).filter(Boolean).join(' ') || e.titre; saveProg(); },
   });
 }
@@ -5627,7 +5648,7 @@ function buildEtapePages() {
   for (const e of prog.etapes) {
     const linked = () => blockArbre(e);
     const slots = {
-      '2,4': { image: e.item, count: e.niveau, tooltip: () => [`§a${e.titre}`, `§8Étape ${e.niveau}`, ...stepDesc(e.description), ...(etapeDone(e) ? ['', etapeDoneLine(e)] : [])] },
+      '2,4': { image: e.item, count: () => stepNum(e), tooltip: () => [`§a${e.titre}`, `§8Étape ${stepNum(e)}`, ...stepDesc(e.description), ...(etapeDone(e) ? ['', etapeDoneLine(e)] : [])] },
       '5,0': { item: 'name_tag', tooltip: ['§aRenommer', "§7Modifie le nom de l'étape.", '', '§eClique pour modifier !'], action: () => editEtapeTitle(e) },
       '4,0': {
         item: 'writable_book', action: () => editEtapeDescription(e),
@@ -5749,9 +5770,9 @@ function progTip(hit, ev, force) {
   if (pg.tipKey !== key) {
     pg.tipKey = key;
     const lines = hit.etape
-      ? [`§a${hit.etape.titre}`, `§8Étape ${hit.etape.niveau}`, ...stepDesc(hit.etape.description), ...(etapeDone(hit.etape) ? [etapeDoneLine(hit.etape)] : []), ...(blockArbre(hit.etape) ? [`§7Arbre lié : §e${blockArbre(hit.etape).titre}`] : []), '', '§eClique pour ouvrir !']
-      : hit.spot.sub ? ['§aNouveau sous-arbre', `§7Un arbre dans l'arbre, à droite de l'étape.`, '§7Validé en même temps que l\'étape.', '', '§eClique pour le créer !']
-      : hit.spot.parent ? ['§aNouvelle étape', `§7Étape ${hit.spot.niveau}`, '', '§eClique pour la créer !']
+      ? [`§a${hit.etape.titre}`, `§8Étape ${stepNum(hit.etape)}`, ...stepDesc(hit.etape.description), ...(etapeDone(hit.etape) ? [etapeDoneLine(hit.etape)] : []), ...(blockArbre(hit.etape) ? [`§7Arbre lié : §e${blockArbre(hit.etape).titre}`] : []), '', '§eClique pour ouvrir !']
+      : hit.spot.sub ? ['§aNouveau sous-arbre', `§7Étape ${spotNum(hit.spot)}`, `§7Un arbre dans l'arbre, à droite de l'étape.`, '§7Validé en même temps que l\'étape.', '', '§eClique pour le créer !']
+      : hit.spot.parent ? ['§aNouvelle étape', `§7Étape ${spotNum(hit.spot)}`, '', '§eClique pour la créer !']
       : ['§aCréer son arbre de progression', '§7Créer votre plan en plusieurs étapes', '', '§eClique pour commencer !'];
     const R = guiRatio();
     if (isMobileLayout()) {   // téléphone : même taille de texte que les autres overlays, coupé à la largeur de l'écran
@@ -5823,7 +5844,7 @@ function miniTip(hit, ev) {
   if (miniTree.tipKey !== hit.etape.id) {
     miniTree.tipKey = hit.etape.id;
     const e = hit.etape, R = guiRatio(), a = blockArbre(e);
-    const lines = [`§a${e.titre}`, `§8Étape ${e.niveau}`, ...stepDesc(e.description), ...(etapeDone(e) ? [etapeDoneLine(e)] : []), ...(a ? [`§7Arbre lié : §e${a.titre}`] : []), '', '§eClique pour ouvrir !'];
+    const lines = [`§a${e.titre}`, `§8Étape ${stepNum(e, prog.etapes)}`, ...stepDesc(e.description), ...(etapeDone(e) ? [etapeDoneLine(e)] : []), ...(a ? [`§7Arbre lié : §e${a.titre}`] : []), '', '§eClique pour ouvrir !'];
     renderTooltip(tip, font, lines, tooltipScale(miniTree.S));
     tip.style.width = tip.width / R + 'px';
     tip.style.height = tip.height / R + 'px';
