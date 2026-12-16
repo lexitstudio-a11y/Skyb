@@ -5324,6 +5324,18 @@ function spotNum(spot) {
   const l = stepLab(q, prog.etapes);
   return l.prefix ? `${l.prefix}-${l.n + 1}` : String(spot.niveau);
 }
+// Sous-arbres repliés par défaut : on ne voit que leur 1re case ; la flèche au-dessus d'elle les déplie (openSubs :
+// ids des 1res cases dépliées, pour la session).
+const openSubs = new Set();
+const isSubRoot = (e, list) => { const q = e.parent && list.find(k => k.id === e.parent); return !!q && e.x === q.x + 1 && e.y === q.y; };
+function hiddenSteps(list) {
+  const hidden = new Set(), kids = id => list.filter(q => q.parent === id);
+  for (const r of list) if (isSubRoot(r, list) && !openSubs.has(r.id)) {
+    const stack = kids(r.id);
+    while (stack.length) { const q = stack.pop(); hidden.add(q.id); stack.push(...kids(q.id)); }
+  }
+  return hidden;
+}
 // Sous-arbre d'une étape : l'étape posée à sa droite et toutes celles qui en descendent.
 function subTree(e) {
   const out = [], kids = p => prog.etapes.filter(q => q.parent === p.id);
@@ -5390,7 +5402,8 @@ function renderProg(st = pg) {
   // Liens : trait blanc bordé de noir, d'un centre à l'autre (les étapes se dessinent par-dessus) ; étape liée à un
   // arbre de progression : petite barre d'expérience entre les deux étapes, remplie selon la progression de l'arbre
   // (depuis l'étape précédente)
-  const etapes = mini ? prog.etapes : progEtapes();
+  const allEtapes = mini ? prog.etapes : progEtapes(), hidden = hiddenSteps(allEtapes);
+  const etapes = allEtapes.filter(e => !hidden.has(e.id));   // sans les étapes des sous-arbres repliés
   for (const e of etapes) {
     const p = etapes.find(q => q.id === e.parent);
     if (!p) continue;
@@ -5447,7 +5460,7 @@ function renderProg(st = pg) {
       ctx.drawImage(icon, (nx + 5) * S, (ny + 5) * S, 16 * S, 16 * S);
       ctx.imageSmoothingEnabled = false;
     }
-    const num = stepNum(e, etapes);   // par-dessus l'item, assombri comme le fond si l'étape est validée
+    const num = stepNum(e, allEtapes);   // par-dessus l'item, assombri comme le fond si l'étape est validée
     drawText(ctx, font, num, nx + PROG_NODE - 3 - textWidth(font, num), ny + PROG_NODE - 10, done ? '#8C8C8C' : '#FFFFFF', S, true);
     // étape glissée par-dessus : cible d'un échange = case assombrie ; insertion au-dessus = barre jaune dans l'espace
     const drop = st.drag && st.drag.moved && st.drag.drop;
@@ -5460,7 +5473,17 @@ function renderProg(st = pg) {
       }
     }
   }
-  (mini ? [] : progSpots()).forEach((p, i) => {
+  // flèche au-dessus de la 1re case de chaque sous-arbre : ▶ replié, ▼ déplié (clic : bascule)
+  if (!mini && !st.horizontal) for (const e of etapes) if (isSubRoot(e, allEtapes)) {
+    const [x, y] = center(e), ay = y - PROG_NODE / 2 - Math.round((PROG_PITCH - PROG_NODE) / 2), open = openSubs.has(e.id), key = 'sub-' + e.id;
+    const r = [x - 6, ay - 6, 12, 12];
+    fr(r[0] + 1, r[1], 10, 12, '#000000'); fr(r[0], r[1] + 1, 12, 10, '#000000');
+    fr(r[0] + 1, r[1] + 1, 10, 10, st.hover === key ? '#8C8CC8' : '#6F6F6F');
+    fr(r[0] + 1, r[1] + 1, 10, 1, '#A0A0A0');
+    drawDescTriangle(ctx, x, ay, open ? 1 : 0, S, '#55FF55');
+    hits.push({ r, subRoot: e, key });
+  }
+  (mini ? [] : progSpots().filter(p => !hidden.has(p.parent))).forEach((p, i) => {
     const [x, y] = center(p), nx = x - PROG_PLUS / 2, ny = y - PROG_PLUS / 2;
     const key = 'plus' + i;
     frame(nx, ny, PROG_PLUS, '#C6C6C6', st.hover === key);
@@ -5769,7 +5792,10 @@ function progTip(hit, ev, force) {
   const key = hit.etape ? hit.etape.id : hit.key;
   if (pg.tipKey !== key) {
     pg.tipKey = key;
-    const lines = hit.etape
+    const subParent = hit.subRoot && prog.etapes.find(k => k.id === hit.subRoot.parent);
+    const lines = hit.subRoot
+      ? [`§aSous Arbre de l'étape ${stepNum(subParent)}`, `§7${subTree(subParent).length} Sous étape${subTree(subParent).length > 1 ? 's' : ''}`, '', openSubs.has(hit.subRoot.id) ? '§eClique pour replier !' : '§eClique pour déplier !']
+      : hit.etape
       ? [`§a${hit.etape.titre}`, `§8Étape ${stepNum(hit.etape)}`, ...stepDesc(hit.etape.description), ...(etapeDone(hit.etape) ? [etapeDoneLine(hit.etape)] : []), ...(blockArbre(hit.etape) ? [`§7Arbre lié : §e${blockArbre(hit.etape).titre}`] : []), '', '§eClique pour ouvrir !']
       : hit.spot.sub ? ['§aNouveau sous-arbre', `§7Étape ${spotNum(hit.spot)}`, `§7Un arbre dans l'arbre, à droite de l'étape.`, '§7Validé en même temps que l\'étape.', '', '§eClique pour le créer !']
       : hit.spot.parent ? ['§aNouvelle étape', `§7Étape ${spotNum(hit.spot)}`, '', '§eClique pour la créer !']
@@ -5953,6 +5979,7 @@ progCanvas.addEventListener('pointerup', ev => {
   if (!hit) return;
   playClick();
   progTip(null, ev);
+  if (hit.subRoot) { const id = hit.subRoot.id; if (openSubs.has(id)) openSubs.delete(id); else openSubs.add(id); pg.tipKey = null; renderProg(); return; }
   if (hit.spot) createStep(hit.spot);
   else if (pg.view) return;   // arbre terminé : lecture seule
   else { pg.selected = hit.etape.id; location.hash = `etape-${hit.etape.id}`; }   // page de l'étape (au retour : ses « + »)
