@@ -5493,7 +5493,11 @@ function renderProg(st = pg) {
     drawDescTriangle(ctx, x, ay, open ? 1 : 0, S, '#55FF55');
     hits.push({ r, subRoot: e, key });
   }
-  (mini ? [] : progSpots().filter(p => !hidden.has(p.parent))).forEach((p, i) => {
+  // souris sur une étape (même non sélectionnée) : son onglet « + » de sous-arbre apparaît aussi (pg.tabFor)
+  const spots = mini ? [] : progSpots().filter(p => !hidden.has(p.parent));
+  const tabE = !mini && !st.view && st.tabFor && st.tabFor !== st.selected && etapes.find(e => e.id === st.tabFor);
+  if (tabE && !progAt(tabE.x + 1, tabE.y)) spots.push({ x: tabE.x + 1, y: tabE.y, niveau: tabE.niveau + 1, parent: tabE.id, sub: true });
+  spots.forEach((p, i) => {
     const key = 'plus' + i;
     if (p.sub) {   // sous-arbre : petit onglet collé au bord droit de l'étape (bout droit arrondi), un « + » dedans
       const q = etapes.find(k => k.id === p.parent);
@@ -5982,6 +5986,11 @@ progCanvas.addEventListener('pointermove', ev => {
   const hit = progHit(ev), onBack = inRect(ev, pg.layout.back, S), top = pg.layout.tops.find(t => inRect(ev, t.r, S));
   const onTitle = inRect(ev, pg.layout.titleRect, S) && !pg.editTitle;
   const hover = onBack ? 'back' : top ? top.key : onTitle ? 'title' : hit ? (hit.etape ? hit.etape.id : hit.key) : null;
+  // onglet « + » de sous-arbre de l'étape survolée : reste tant que la souris est sur l'étape ou sur l'onglet
+  if (ev.pointerType !== 'touch') {
+    const tabFor = hit && hit.etape ? hit.etape.id : hit && hit.spot && hit.spot.sub && hit.spot.parent === pg.tabFor ? pg.tabFor : null;
+    if (tabFor !== (pg.tabFor || null)) { pg.tabFor = tabFor; renderProg(); }
+  }
   progCanvas.style.cursor = hover ? 'pointer' : inRect(ev, [pg.layout.area.x, pg.layout.area.y, pg.layout.area.w, pg.layout.area.h], S) ? 'grab' : '';
   if (hover !== pg.hover) { pg.hover = hover; renderProg(); }
   progTip(hit, ev);
@@ -6008,7 +6017,8 @@ progCanvas.addEventListener('pointerup', ev => {
   else { pg.selected = hit.etape.id; location.hash = `etape-${hit.etape.id}`; }   // page de l'étape (au retour : ses « + »)
 });
 progCanvas.addEventListener('pointerleave', ev => {
-  if (ev.pointerType === 'touch') return;   // doigt levé : l'overlay d'un appui long reste affiché
+  if (ev.pointerType === 'touch') return;
+  if (pg.tabFor) { pg.tabFor = null; renderProg(); }   // doigt levé : l'overlay d'un appui long reste affiché
   progTip(null, ev);
   if (pg.hover) { pg.hover = null; renderProg(); }
 });
