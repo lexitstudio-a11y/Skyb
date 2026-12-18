@@ -5498,12 +5498,12 @@ function renderProg(st = pg) {
     if (p.sub) {   // sous-arbre : petit onglet collé au bord droit de l'étape (bout droit arrondi), un « + » dedans
       const q = etapes.find(k => k.id === p.parent);
       if (q) {
-        const [qx, qy] = center(q), w = 13, h = 14, tx = qx + PROG_NODE / 2 - 1, ty = qy - h / 2;
+        const [qx, qy] = center(q), w = 21, h = 14, tx = qx + PROG_NODE / 2 - 1, ty = qy - h / 2;
         const fill = st.hover === key ? shade('#C6C6C6', 1.25) : '#C6C6C6';
         fr(tx, ty, w - 2, h, '#000000'); fr(tx + w - 2, ty + 1, 1, h - 2, '#000000'); fr(tx + w - 1, ty + 3, 1, h - 6, '#000000');   // contour, bout arrondi
         fr(tx, ty + 1, w - 3, h - 2, fill); fr(tx + w - 3, ty + 2, 1, h - 4, fill); fr(tx + w - 2, ty + 3, 1, h - 6, fill);
         fr(tx, ty + 1, w - 3, 1, '#FFFFFF'); fr(tx, ty + h - 2, w - 3, 1, '#555555');   // relief
-        drawText(ctx, font, '+', tx + Math.floor((w - 1 - textWidth(font, '+')) / 2) + 1, ty + 3, '#404040', S);
+        drawText(ctx, font, '+', tx + w - 5 - textWidth(font, '+'), ty + 3, '#404040', S);   // vers le bout, loin de la tuile
         hits.push({ r: [tx, ty, w, h], spot: p, key });
         return;
       }
