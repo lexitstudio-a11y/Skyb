@@ -5380,6 +5380,16 @@ function renderProg(st = pg) {
   if (mini) tops.length = 0;   // panneau du Profil : pas de « Terminer » ni « Arbres précédents »
   for (const t of tops) drawButton(ctx, t.r[0], t.r[1], t.r[2], t.label, st.hover === t.key, S);
   const area = mini ? { x: px + 5, y: py + 5, w: pw - 10, h: ph - 10 } : { x: px + 9, y: py + 42, w: pw - 18, h: ph - 42 - 21 };
+  // Grand écran : défilement limité entre la 1re case (en haut) et la dernière (en bas), « + » compris, avec un peu
+  // d'espace sous la dernière pour pouvoir toucher le « + » ; si tout tient, l'arbre reste en haut, fixe.
+  if (!mini) {
+    const all = progEtapes(), hid = hiddenSteps(all);
+    const ys = [...all.filter(e => !hid.has(e.id)).map(e => e.y), ...progSpots().filter(p => !hid.has(p.parent)).map(p => p.y)];
+    if (ys.length) {
+      const max = -Math.min(...ys) * PROG_PITCH, min = Math.min(max, area.h - 26 - 30 - Math.max(...ys) * PROG_PITCH);
+      st.pan.y = Math.max(min, Math.min(max, st.pan.y));
+    }
+  }
   // Cadre creusé, puis le fond de pierre (il suit la vue quand on la déplace)
   fr(area.x - 1, area.y - 1, area.w + 2, area.h + 2, '#FFFFFF');
   fr(area.x - 1, area.y - 1, area.w + 1, area.h + 1, '#373737');
