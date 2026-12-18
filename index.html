@@ -5301,8 +5301,10 @@ function progSpots() {
   if (!s) return [];
   // dessous : étape suivante ; à droite : sous-arbre de l'étape sélectionnée (validé avec elle, voir subTree)
   return [{ x: s.x, y: s.y + 1, niveau: s.niveau + 1, parent: s.id }, { x: s.x + 1, y: s.y, niveau: s.niveau + 1, parent: s.id, sub: true }]
-    .filter(p => !progAt(p.x, p.y));
+    .filter(p => !progAt(p.x, p.y) && !(p.sub && inSubTree(s, prog.etapes)));   // pas de sous-arbre dans un sous-arbre
 }
+// Étape qui fait partie d'un sous-arbre (numéro « 5-1 », « 5-2 »…)
+const inSubTree = (e, list) => !!stepLab(e, list).prefix;
 // Numéro affiché d'une étape : ligne principale = son niveau ; sous-arbre = « numéro de l'étape d'où il part - rang »
 // (1re étape à droite de l'étape 5 = « 5-1 », celle en dessous = « 5-2 », un sous-arbre de 5-2 = « 5-2-1 »…).
 function stepLab(e, list) {
@@ -5496,7 +5498,7 @@ function renderProg(st = pg) {
   // souris sur une étape (même non sélectionnée) : son onglet « + » de sous-arbre apparaît aussi (pg.tabFor)
   const spots = mini ? [] : progSpots().filter(p => !hidden.has(p.parent));
   const tabE = !mini && !st.view && st.tabFor && st.tabFor !== st.selected && etapes.find(e => e.id === st.tabFor);
-  if (tabE && !progAt(tabE.x + 1, tabE.y)) spots.push({ x: tabE.x + 1, y: tabE.y, niveau: tabE.niveau + 1, parent: tabE.id, sub: true });
+  if (tabE && !progAt(tabE.x + 1, tabE.y) && !inSubTree(tabE, allEtapes)) spots.push({ x: tabE.x + 1, y: tabE.y, niveau: tabE.niveau + 1, parent: tabE.id, sub: true });
   spots.forEach((p, i) => {
     const key = 'plus' + i;
     if (p.sub) {   // sous-arbre : petit onglet collé au bord droit de l'étape (bout droit arrondi), un « + » dedans
