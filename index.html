@@ -1425,7 +1425,7 @@ function numberDuplicates(slots) {
     if (group.length > 1) group.forEach((slot, i) => { if (slot.count == null) slot.count = i + 1; });
 }
 
-// Pages des saisons et des rounds (#saison3, #round11), communes à tous les serments : une ligne de 3 objectifs par serment.
+// Pages des saisons et des rounds (#saison3, #round11), communes à tous les serments : une colonne de 3 objectifs par serment.
 // Objectifs numérotés 1, 2, 3 : Résultat (lingot d'or), Actions (TNT, au centre), Identité (étiquette).
 // Objectif de Résultat : propre à chaque saison et à chaque round (indépendant du nom du serment).
 // Clé = serment + période (ex. freres-1-saison3) : clés inchangées depuis l'époque où chaque serment avait ses pages.
@@ -1658,23 +1658,24 @@ const PERIODS = [...[1, 2, 3, 4].map(k => `saison${k}`), ...Array.from({ length:
 // Serments montrés sur ces pages : ceux qui ont un nom, et ceux sans nom mais avec des objectifs écrits (rien n'est caché).
 const shownSerments = () => [1, 2, 3].filter(n => sermentSuffix(n)
   || [resultGoals, actionGoals, identityGoals].some(g => Object.keys(g).some(k => k.startsWith(`freres-${n}-`) && g[k])));
-// Ligne d'un serment (rangée r) : son livre, puis ses 3 objectifs ; sur un round, une pousse (arbres) à droite de chacun, et
-// les objectifs de la saison rappelés dans l'overlay.
-function sermentRow(n, period, r) {
+// Colonne d'un serment (la i-ème sur count) : son livre en haut, ses 3 objectifs dessous ; sur un round, une pousse (arbres)
+// à côté de chacun, et les objectifs de la saison rappelés dans l'overlay. Clés : voir periodPlaces.
+function sermentCol(n, period, count, i) {
+  const at = (j, sprout = 0) => periodKey(count, i, j, sprout);
   const id = `freres-${n}-${period}`, round = period.startsWith('round'), season = round && Math.ceil(+period.slice(5) / 3), sid = `freres-${n}-saison${season}`;
   const seasonLines = [() => resultGoal(sid) ? ['', '§f' + resultGoal(sid)] : [], () => actionGoalLines(sid), () => identityGoalLines(sid)];
-  const out = { [`${r},0`]: {
+  const out = { [at(0)]: {
     item: 'book', count: n, open: 'mes-serments',
     tooltip: () => ['§a' + sermentTitle(n), ...descLines((sermentInfo[n] || {}).description), '', '§eClique pour modifier tes serments !'],
   } };
-  freresSlots(id).forEach((slot, i) => {
-    out[`${r},${2 + 2 * i}`] = { ...slot, tooltip: () => {
-      const [title, ...rest] = slot.tooltip(), last = rest.splice(-2), more = round ? seasonLines[i]().slice(1) : [];
+  freresSlots(id).forEach((slot, j) => {
+    out[at(j + 1)] = { ...slot, tooltip: () => {
+      const [title, ...rest] = slot.tooltip(), last = rest.splice(-2), more = round ? seasonLines[j]().slice(1) : [];
       return [title, '§b' + sermentTitle(n), ...rest, ...(more.length ? ['', `§6Objectif de la Saison ${season} :`, ...more] : []), ...last];
     } };
   });
-  if (round) [resultSprout(id), goalsSprout(id, 'action', 2), goalsSprout(id, 'identite', 3)].forEach((slot, i) => {
-    out[`${r},${3 + 2 * i}`] = { ...slot, tooltip: () => { const [title, ...rest] = slot.tooltip(); return [title, '§b' + sermentTitle(n), ...rest]; } };
+  if (round) [resultSprout(id), goalsSprout(id, 'action', 2), goalsSprout(id, 'identite', 3)].forEach((slot, j) => {
+    out[at(j + 1, 1)] = { ...slot, tooltip: () => { const [title, ...rest] = slot.tooltip(); return [title, '§b' + sermentTitle(n), ...rest]; } };
   });
   return out;
 }
@@ -1682,9 +1683,9 @@ function sermentRow(n, period, r) {
 function buildPeriod(period) {
   const k = +period.replace(/\D/g, ''), season = period.startsWith('saison'), label = periodLabel(period);
   const [first, last] = season ? [3 * k - 2, 3 * k] : [k, k];   // mois couverts
-  const list = shownSerments(), rows = [[], [2], [1, 3], [1, 2, 3]][list.length];
+  const list = shownSerments();
   const slots = {
-    ...Object.assign({}, ...list.map((n, i) => sermentRow(n, period, rows[i]))),
+    ...Object.assign({}, ...list.map((n, i) => sermentCol(n, period, list.length, i))),
     ...(list.length ? {} : { '2,4': { image: 'carotte_doree', open: 'mes-serments', tooltip: ['§aAucun serment', '§7Crée ton premier serment', '§7pour écrire ses objectifs.', '', '§eClique pour le créer !'] } }),
     ...(season ? roundCompass(k) : { ...tomorrowClock(first, last, '5,8'), ...seasonEye(Math.ceil(k / 3)) }),
     ...navSlots('serments'),
@@ -2589,6 +2590,28 @@ function currentSlots() {
 const MOBILE_COLS = [0, 0, 0, 1, 2, 3, 4, 4, 4];
 const MOBILE_NAV_COLS = [0, 0, 1, 1, 2, 3, 3, 4, 4];
 // Places choisies à la main sur téléphone (clé ordinateur -> clé mobile), avant le placement automatique.
+// Pages des saisons et des rounds : clé d'une case (count serments affichés, i = colonne, j = 0 livre / 1 à 3 objectifs,
+// sprout = 1 : pousse de l'objectif), sans rapport avec la grille : la place réelle est donnée par periodPlaces.
+function periodKey(count, i, j, sprout) { return `${100 * count + 10 * i + j},${sprout}`; }
+function periodPlaces(mobile, round) {
+  const out = {};
+  for (const count of [1, 2, 3]) {
+    // colonnes centrées ; sur un round, la pousse prend la case à droite de l'objectif
+    // (téléphone avec 3 serments : pas la place, elle passe juste en dessous)
+    const below = mobile && round && count === 3;
+    const cols = mobile ? [[2], round ? [0, 3] : [1, 3], [0, 2, 4]][count - 1] : [[5], round ? [2, 7] : [3, 7], [2, 5, 8]][count - 1];
+    const top = mobile ? 1 : 0;
+    cols.forEach((c, i) => {
+      out[periodKey(count, i, 0, 0)] = `${top},${c}`;
+      for (let j = 1; j <= 3; j++) {   // une rangée vide sous le livre (sauf si les pousses prennent la hauteur)
+        const r = top + (below ? 2 * j - 1 : j + 1);
+        out[periodKey(count, i, j, 0)] = `${r},${c}`;
+        out[periodKey(count, i, j, 1)] = below ? `${r + 1},${c}` : `${r},${c + 1}`;
+      }
+    });
+  }
+  return out;
+}
 const MOBILE_PLACES = {
   action: { '1,4': '1,2', '2,4': '2,2', '4,0': '8,0', '4,1': '9,0', '4,6': '7,4', '4,7': '8,4', '4,8': '9,4' },
   // Profil Joueur (comme la liste des arbres) : tête en haut à droite, puis une ligne sur deux :
@@ -2598,14 +2621,9 @@ const MOBILE_PLACES = {
   // au-dessus du papier puis les blocs rouge, vert et jaune
   arbre: { '4,0': '9,0', '3,8': '8,4', '2,8': '7,4', '1,8': '6,4', '2,0': '2,0' },   // « Terminer quand même » : 2 cases sous la tête rouge
   etape: { '4,0': '9,0', '4,8': '9,4' },   // page d'une étape : livre au-dessus de l'étiquette, fil au-dessus de la bûche
-  // saison / round : une ligne par serment (livre à gauche, ses 3 objectifs à droite) ; round : les pousses juste dessous,
-  // et le livre du résumé au-dessus de l'œil
-  ...(() => {
-    const at = { 1: 1, 2: 4, 3: 7 }, rows = [1, 2, 3], saison = {}, round = { '5,1': '9,0' };
-    for (const r of rows) for (const o of [saison, round]) { o[`${r},0`] = `${at[r]},0`; [2, 4, 6].forEach((c, i) => { o[`${r},${c}`] = `${at[r]},${2 + i}`; }); }
-    for (const r of rows) [3, 5, 7].forEach((c, i) => { round[`${r},${c}`] = `${at[r] + 1},${2 + i}`; });
-    return { saison, round };
-  })(),
+  // saison / round : une colonne par serment ; round : le livre du résumé au-dessus de l'œil
+  saison: periodPlaces(true, false),
+  round: { ...periodPlaces(true, true), '5,1': '9,0' },
 };
 // Pages construites pour chaque arbre (arbre-1, arbre-2…) : mêmes places à la main pour toutes.
 const placesId = id => /^arbre-\d+$/.test(id) ? 'arbre' : /^etape-/.test(id) ? 'etape' : /^round\d+$/.test(id) ? 'round' : /^saison\d+$/.test(id) ? 'saison' : id;
@@ -2657,8 +2675,8 @@ const deskKey = key => { const [r, c] = key.split(',').map(Number); return `${r 
 const deskCache = { minecraft: new WeakMap(), test: new WeakMap() };
 // Places choisies à la main sur ordinateur (clé 9 x 6 -> case du coffre 11 x 7), dans les deux D.A.
 const DESK_PLACES = {
-  saison: { '1,0': '1,1', '2,0': '2,1', '3,0': '3,1' },   // saison / round : livre du serment, une case vide, puis ses objectifs
-  round: { '1,0': '1,1', '2,0': '2,1', '3,0': '3,1' },
+  saison: periodPlaces(false, false),   // saison / round : une colonne par serment
+  round: periodPlaces(false, true),
   // page d'une action : terminée / supprimer collés à gauche, les 3 priorités collées à droite
   action: { '4,1': '4,1', '4,6': '4,8', '4,7': '4,9', '4,8': '4,10' },
   arbre: { '4,0': '5,0', '3,8': '4,10', '2,8': '3,10', '1,8': '2,10' },   // améthyste au-dessus de l'orbe ; rouge, vert, jaune au-dessus du papier (une case vide entre)
