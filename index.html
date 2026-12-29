@@ -350,29 +350,31 @@ function periodCurrent(firstMonth, lastMonth) {
   today.setHours(0, 0, 0, 0);
   return today >= toDate(addMonths(dates.start, firstMonth - 1)) && today < toDate(addMonths(dates.start, lastMonth));
 }
-// id : page de la période (freres-n-…) ; terminée et sans résumé écrit : rappel sous « Terminé ».
+// id : page de la période (saison2, round5…) ; terminée et sans résumé écrit : rappel sous « Terminé ».
 function periodTooltip(name, firstMonth, lastMonth, id) {
   return () => {
     const months = firstMonth === lastMonth ? `§8Mois ${firstMonth} du serment` : `§8Mois ${firstMonth} à ${lastMonth} du serment`;
     const period = dates.start
       ? [`§7Du §e${addMonths(dates.start, firstMonth - 1)}`, `§7au §e${dayBefore(addMonths(dates.start, lastMonth))}`]
       : ["§7Dates : §cdate d'entrée non définie"];
-    const reminder = id && !resumes[id] ? [`§6Résumez votre ${id.includes('saison') ? 'saison' : 'round'} en cliquant sur le livre enchanté`] : [];
+    const reminder = id && !summaryText(id) ? [`§6Résumez votre ${id.includes('saison') ? 'saison' : 'round'} en cliquant sur le livre enchanté`] : [];
     const status = periodDone(lastMonth) ? ['§cTerminé', ...reminder] : periodCurrent(firstMonth, lastMonth) ? ['§aEn cours'] : [];
-    return [name, ...period, months, ...status, '', '§eClique pour voir !'];
+    return [name, ...period, months, ...status, ...(id && missingIn(id).length ? ['', '§cObjectifs à remplir :', ...missingIn(id)] : []), '', '§eClique pour voir !'];
   };
 }
-// n = numéro du serment ; chaque saison / round ouvre sa page « Les 3 Frères ».
-function sermentSlots(n) {
+// Page « Les Pilliers Temporels » : saisons et rounds communs à tous les serments ; chacun ouvre sa page (une ligne par serment).
+// Point rouge sur la saison / le round en cours tant qu'il manque des objectifs.
+function periodsSlots() {
   const slots = {
-    // tête rouge à croix en bas à gauche : supprimer le serment (après confirmation)
+    // carotte dorée en haut à gauche : créer, renommer ou supprimer les serments
     '0,8': nextRoundCompass(),
-    '5,0': { image: 'tete_x_rouge', tooltip: () => ['§cSupprimer le serment', `§7${sermentTitle(n)}`, '§7Son nom, sa description et les objectifs', '§7de ses saisons et rounds seront effacés.', '', '§eClique pour supprimer !'], action: () => deleteSerment(n) },
+    '0,0': { image: 'carotte_doree', tooltip: ['§aMes Serments', '§7Créer, renommer ou supprimer', '§7tes serments.', '', '§eClique pour voir !'], open: 'mes-serments' },
   };
   for (let i = 0; i < 4; i++) {
     const k = i + 1;
     slots[`${2 + Math.floor(i / 2)},${1 + i % 2}`] = {
-      item: 'painting', tooltip: periodTooltip(`§aSaison ${k}`, 3 * i + 1, 3 * k, `freres-${n}-saison${k}`), open: `freres-${n}-saison${k}`,
+      item: 'painting', tooltip: periodTooltip(`§aSaison ${k}`, 3 * i + 1, 3 * k, `saison${k}`), open: `saison${k}`,
+      notif: () => ({ days: null, alert: missingIn(`saison${k}`).length > 0 }),
       // saison terminée : tableau assombri ; saison en cours : numéro « +k » en vert
       look: () => periodDone(3 * k) ? { dim: true } : periodCurrent(3 * i + 1, 3 * k) ? { count: `+${k}`, countColor: '#55FF55' } : null,
     };
@@ -380,14 +382,15 @@ function sermentSlots(n) {
   for (let i = 0; i < 12; i++) {
     const k = i + 1;
     slots[`${Math.floor(i / 2)},${6 + i % 2}`] = {
-      block: 'blue_terracotta', tooltip: periodTooltip(`§aRound ${k}`, k, k, `freres-${n}-round${k}`), open: `freres-${n}-round${k}`,
+      block: 'blue_terracotta', tooltip: periodTooltip(`§aRound ${k}`, k, k, `round${k}`), open: `round${k}`,
+      notif: () => ({ days: null, alert: missingIn(`round${k}`).length > 0 }),
       // round terminé : terre cuite noire ; round en cours : terre cuite verte
       look: () => periodDone(k) ? { block: 'black_terracotta' } : periodCurrent(k, k) ? { block: 'green_terracotta' } : null,
     };
   }
   return slots;
 }
-// Une colonne de la page « Les Pilliers Temporels » : le livre du serment en haut, puis 3 vitres colorées en dessous,
+// Une colonne de la page « Mes Serments » : le livre du serment en haut, puis 3 vitres colorées en dessous,
 // selon les serments créés (nommés) : serment pas encore créé = tout rouge ; dernier serment créé = vert / jaune /
 // rouge ; serments créés avant lui = tout vert.
 const SERMENT_PANES = {
@@ -402,10 +405,10 @@ function sermentPanes(n) {
 }
 function sermentColumn(col, n) {
   // serment vide (sans titre) : livre assombri
-  // serment vide : le clic ouvre le panneau pour lui donner un nom (puis sa description) ; sinon sa page
+  // serment vide : le clic ouvre le panneau pour lui donner un nom (puis sa description) ; sinon renommer / supprimer
   const slots = { [`0,${col}`]: { item: 'book', tooltip: sermentBookTooltip(n), look: () => ({ dim: !sermentSuffix(n) }),
     notif: () => ({ days: null, alert: missingGoals(n).length > 0 }),   // point rouge : objectifs du round / de la saison à remplir
-    action: () => sermentSuffix(n) ? (location.hash = `serment${n}`) : editSerment(n, renderGui) } };
+    action: () => sermentSuffix(n) ? sermentMenu(n) : editSerment(n, renderGui) } };
   for (let i = 0; i < 3; i++)   // couleur relue à chaque affichage (elle change quand on nomme un serment) ; D.A test : pas de vitres
     slots[`${i + 1},${col}`] = { get pane() { return sermentPanes(n)[i]; }, when: () => da !== 'test' };
   return slots;
@@ -558,20 +561,28 @@ function sermentSuffix(n) {
   const info = sermentInfo[n];
   return info && info.suffix != null ? info.suffix : '';
 }
-// Supprime un serment : nom, description et objectifs (Résultat, Action, Identité) de toutes ses pages « Les 3 Frères ».
+// Clic sur un serment déjà créé (page « Mes Serments ») : le renommer ou le supprimer.
+function sermentMenu(n) {
+  openConfirm({
+    question: sermentTitle(n),
+    choices: [{ label: 'Renommer', action: () => editSerment(n, renderGui) }, { label: '§cSupprimer', action: () => deleteSerment(n) }, { label: '§7Retour', action: renderGui }],
+  });
+}
+// Supprime un serment : nom, description et objectifs (Résultat, Action, Identité) de toutes ses saisons et rounds.
+// Les résumés des périodes, communs à tous les serments, sont gardés.
 function deleteSerment(n) {
   openConfirm({
-    question: 'Supprimer ce serment ?', detail: [sermentTitle(n), '', 'Cette action est définitive.'],
+    question: 'Supprimer ce serment ?', detail: [sermentTitle(n), '', 'Ses objectifs de saisons et de rounds', 'seront effacés. Cette action est définitive.'],
     noLabel: 'Annuler', yesLabel: `§cSupprimer le serment S ${n}`,
     onYes: () => {
       delete sermentInfo[n];
       saveJSON(SERMENTS_KEY, sermentInfo);
       const mine = k => k.startsWith(`freres-${n}-`);
-      for (const [goals, key] of [[resultGoals, RESULT_KEY], [actionGoals, ACTION_KEY], [identityGoals, IDENTITY_KEY], [resumes, RESUME_KEY]]) {
+      for (const [goals, key] of [[resultGoals, RESULT_KEY], [actionGoals, ACTION_KEY], [identityGoals, IDENTITY_KEY]]) {
         for (const k of Object.keys(goals)) if (mine(k)) delete goals[k];
         saveJSON(key, goals);
       }
-      location.hash = 'serments';
+      renderGui();
     },
   });
 }
@@ -589,7 +600,7 @@ function sermentBookTooltip(n) {
     const desc = descLines(sermentInfo[n] && sermentInfo[n].description);
     if (!sermentSuffix(n)) return ['§a' + sermentTitle(n), '§7Serment vide.', '', '§eClique pour lui donner un nom !'];
     const miss = missingGoals(n);
-    return ['§a' + sermentTitle(n), ...(desc.length ? desc : ['§7Description à venir.']), ...(miss.length ? ['', '§cObjectifs à remplir :', ...miss] : []), '', '§eClique pour voir !'];
+    return ['§a' + sermentTitle(n), ...(desc.length ? desc : ['§7Description à venir.']), ...(miss.length ? ['', '§cObjectifs à remplir :', ...miss] : []), '', '§eClique pour modifier !'];
   };
 }
 
@@ -1291,14 +1302,6 @@ function linkAgendaTree(date, typed) {
   renderGui();
 }
 
-function renameSlot(n) {
-  return {
-    block: 'cyan_terracotta',
-    action: () => editSerment(n),
-    tooltip: () => ['§a' + sermentTitle(n), '§7Renommer ce serment', '§7et modifier sa description.', '', '§eClique pour modifier !'],
-  };
-}
-
 // Direction artistique (D.A) : « minecraft » (version actuelle) ou « test » (nouvelle D.A en essai).
 // Choix gardé sur l'appareil ; <html data-da="…"> permet au style et au dessin de suivre la D.A choisie.
 const DA_KEY = 'da';
@@ -1358,14 +1361,16 @@ const PAGES = {
   },
   serments: {
     title: PAGE_TITLES.serments,
+    slots: { ...periodsSlots(), ...navSlots('main') },
+  },
+  'mes-serments': {
+    title: 'Mes Serments',
     slots: {
       ...sermentColumn(2, 1),
       ...sermentColumn(4, 2),
       ...sermentColumn(6, 3),
-      '5,0': { item: 'name_tag', count: 3, tooltip: ['§aRenommer les Serments', ...LORE], open: 'renommer' },
       '5,8': { item: 'painting', tooltip: ['§aDurée des Serments', ...LORE], open: 'duree' },
-      '0,8': nextRoundCompass(),
-      ...navSlots('main'),
+      ...navSlots('serments'),
     },
   },
   todo: {
@@ -1395,29 +1400,8 @@ const PAGES = {
     slots: {
       '2,2': dateSlot('start'),
       '2,6': endDateSlot(),
-      ...navSlots('serments'),
+      ...navSlots('mes-serments'),
     },
-  },
-  renommer: {
-    title: 'Renommer les Serments',
-    slots: {
-      '2,2': renameSlot(1),
-      '2,4': renameSlot(2),
-      '2,6': renameSlot(3),
-      ...navSlots('serments'),
-    },
-  },
-  serment1: {
-    title: () => sermentTitle(1),
-    slots: { ...sermentSlots(1), ...navSlots('serments') },
-  },
-  serment2: {
-    title: () => sermentTitle(2),
-    slots: { ...sermentSlots(2), ...navSlots('serments') },
-  },
-  serment3: {
-    title: () => sermentTitle(3),
-    slots: { ...sermentSlots(3), ...navSlots('serments') },
   },
 };
 
@@ -1439,10 +1423,10 @@ function numberDuplicates(slots) {
     if (group.length > 1) group.forEach((slot, i) => { if (slot.count == null) slot.count = i + 1; });
 }
 
-// Pages « Les 3 Frères » : une par saison et par round de chaque serment (ex. #freres-1-saison3, #freres-2-round11).
+// Pages des saisons et des rounds (#saison3, #round11), communes à tous les serments : une ligne de 3 objectifs par serment.
 // Objectifs numérotés 1, 2, 3 : Résultat (lingot d'or), Actions (TNT, au centre), Identité (étiquette).
 // Objectif de Résultat : propre à chaque saison et à chaque round (indépendant du nom du serment).
-// Clé = identifiant de la page « Les 3 Frères » (ex. freres-1-saison3).
+// Clé = serment + période (ex. freres-1-saison3) : clés inchangées depuis l'époque où chaque serment avait ses pages.
 const RESULT_KEY = 'objectifs-resultat';
 const resultGoals = loadJSON(RESULT_KEY);
 const resultGoal = id => resultGoals[id] || '';
@@ -1501,28 +1485,32 @@ function editIdentityGoals(id) {
     },
   });
 }
-// id = identifiant de la page « Les 3 Frères » (ex. freres-1-saison3).
-function freresSlots(n, id) {
-  return {
-    '2,2': { item: 'gold_ingot', count: 1, action: () => editResultGoal(id), tooltip: () => ['§aObjectif de Résultat', '§7Ce que je veux atteindre', '§7émotionnellement.', '', resultGoal(id) ? '§f' + resultGoal(id) : '§8Pas encore défini.', '', '§eClique pour modifier !'] },
-    '2,4': { block: 'tnt', count: 2, action: () => editActionGoals(id), tooltip: () => [
+// Les 3 objectifs d'un serment pour une période (id : ex. freres-1-saison3) : [Résultat, Action, Identité].
+// Exemples affichés tant que rien n'est écrit.
+function freresSlots(id) {
+  return [
+    { item: 'gold_ingot', count: 1, action: () => editResultGoal(id), tooltip: () => ['§aObjectif de Résultat', '§7Ce que je veux atteindre', '§7émotionnellement.', '', resultGoal(id) ? '§f' + resultGoal(id) : '§8Pas encore défini.', '', '§eClique pour modifier !'] },
+    { block: 'tnt', count: 2, action: () => editActionGoals(id), tooltip: () => [
       "§aObjectifs d'Action",
       "§7Les actions à faire pour réussir",
       "§7l'Objectif de Résultat.",
       ...actionGoalLines(id),
+      ...(actionGoals[id] ? [] : [
       '',
       '§gEx :',
       '§7- Réviser 1 Chapitre/J',
       '§7- Poster 1 Vidéo/J',
       '§7- Envoyer 10 Mails de prospection/Semaine',
       '§7- 10K Steps/J',
+      ]),
       '', '§eClique pour écrire !',
     ] },
-    '2,6': { item: 'name_tag', count: 3, action: () => editIdentityGoals(id), tooltip: () => [
+    { item: 'name_tag', count: 3, action: () => editIdentityGoals(id), tooltip: () => [
       "§aObjectifs d'Identité",
       '§7Quelles actions je dois faire à telle heure',
       "§7pour que je puisse réussir les Objectifs d'Action.",
       ...identityGoalLines(id),
+      ...(identityGoals[id] ? [] : [
       '',
       '§gEx :',
       '§7- À Quelle heure je dois me coucher ?',
@@ -1532,9 +1520,10 @@ function freresSlots(n, id) {
       '§7- Quel jour Nettoyer ?',
       "§7- À Quelle heure il me reste de l'énergie pour travailler ?",
       '§7- Quelle heure je dois arrêter les écrans ?',
+      ]),
       '', '§eClique pour écrire !',
     ] },
-  };
+  ];
 }
 // Montre en bas à droite de la page quand demain tombe dans la saison / le round : numéro = jour de demain,
 // clic = agenda de demain.
@@ -1579,16 +1568,25 @@ function daysToNextRound() {
   today.setHours(0, 0, 0, 0);
   return Math.round((toDate(addMonths(dates.start, r)) - today) / 864e5);
 }
-function missingGoals(only = null) {   // only : un seul serment (son livre sur la page des Pilliers)
+const missingFor = id => [!resultGoal(id) && 'Résultat', !actionGoals[id] && 'Action', !identityGoals[id] && 'Identité'].filter(Boolean);
+function currentPeriods() {
   const r = currentRound();
-  if (r == null) return [];
-  const s = Math.ceil(r / 3), out = [];
+  return r == null ? [] : [`round${r}`, `saison${Math.ceil(r / 3)}`];
+}
+function missingGoals(only = null) {   // only : un seul serment (son livre sur la page « Mes Serments »)
+  const out = [];
   for (const n of [1, 2, 3].filter(k => sermentSuffix(k) && (only == null || k === only)))
-    for (const [id, label] of [[`freres-${n}-round${r}`, `Round ${r}`], [`freres-${n}-saison${s}`, `Saison ${s}`]]) {
-      const miss = [!resultGoal(id) && 'Résultat', !actionGoals[id] && 'Action', !identityGoals[id] && 'Identité'].filter(Boolean);
-      if (miss.length) out.push(`§c${sermentPrefix(n)} - ${label} : §7${miss.join(', ')}`);
+    for (const period of currentPeriods()) {
+      const miss = missingFor(`freres-${n}-${period}`);
+      if (miss.length) out.push(`§c${sermentPrefix(n)} - ${periodLabel(period)} : §7${miss.join(', ')}`);
     }
   return out;
+}
+// Ce qui manque dans une période (vide si ce n'est pas la saison / le round en cours)
+function missingIn(period) {
+  if (!currentPeriods().includes(period)) return [];
+  return [1, 2, 3].filter(k => sermentSuffix(k)).map(n => [n, missingFor(`freres-${n}-${period}`)])
+    .filter(([, miss]) => miss.length).map(([n, miss]) => `§c${sermentPrefix(n)} : §7${miss.join(', ')}`);
 }
 function sermentsNotif() { return { days: daysToNextRound(), alert: missingGoals().length > 0 }; }
 function sermentsTooltip() {
@@ -1599,74 +1597,102 @@ function sermentsTooltip() {
     '', LORE[2]];
 }
 // Saison en cours : boussole en bas à droite qui mène au round en cours (numérotée avec ce round).
-function roundCompass(n, k) {
+function roundCompass(k) {
   const round = () => { const r = currentRound(); return r && Math.ceil(r / 3) === k ? r : null; };
   return {
     '5,8': {
       image: 'boussole', when: () => round() != null, count: round,
       tooltip: () => ['§aRound en cours', `§7Aller au Round ${round()}.`, '', '§eClique pour y aller !'],
-      action: () => { location.hash = `freres-${n}-round${round()}`; showPageFromHash(); },
+      action: () => { location.hash = `round${round()}`; },
     },
   };
 }
-// Page d'un round : sous les 3 objectifs du round, ceux de sa saison (lingot de netherite, minecart de TNT, laisse),
-// en lecture seule : ils ne se modifient que depuis la page de la saison.
-function seasonGoals(n, season) {
-  const tag = `§8Saison ${season}`, readOnly = '§8Modifiable depuis la page de la saison.';
-  return {
-    '3,2': {
-      image: 'lingot_netherite', count: 1,
-      tooltip: () => ['§aObjectif de Résultat', tag, '', resultGoal(`freres-${n}-saison${season}`) ? '§f' + resultGoal(`freres-${n}-saison${season}`) : '§8Pas encore défini.', '', readOnly],
-    },
-    '3,4': { image: 'minecart_tnt', count: 2, tooltip: () => ["§aObjectifs d'Action", tag, ...actionGoalLines(`freres-${n}-saison${season}`), '', readOnly] },
-    '3,6': { image: 'laisse', count: 3, tooltip: () => ["§aObjectifs d'Identité", tag, ...identityGoalLines(`freres-${n}-saison${season}`), '', readOnly] },
-  };
-}
-// Page d'un round : une pousse numérotée 1 à 3 au-dessus de chacun des 3 objectifs (voir resultSprout / goalsSprout).
-function roundSprouts(id) {
-  return { '1,2': resultSprout(id), '1,4': goalsSprout(id, 'action', 2), '1,6': goalsSprout(id, 'identite', 3) };
-}
-// Page d'un round : œil de l'Ender en bas à gauche qui mène à la saison de ce round (numéroté avec la saison).
-function seasonEye(n, season) {
+// Round : œil de l'Ender en bas à gauche qui mène à la saison de ce round (numéroté avec la saison).
+function seasonEye(season) {
   return {
     '5,0': {
-      image: 'oeil_ender', count: season, open: `freres-${n}-saison${season}`,
+      image: 'oeil_ender', count: season, open: `saison${season}`,
       tooltip: ['§aSaison ' + season, '§7Aller à la saison de ce round.', '', '§eClique pour y aller !'],
     },
   };
 }
-// Saison / round terminé : livre en bas à gauche (à droite de l'œil sur les rounds) pour écrire le résumé de la période.
+// Résumé d'une période terminée (livre en bas à gauche, à droite de l'œil sur les rounds), commun à tous les serments :
+// resumes['saison1']. Les résumés écrits avant, serment par serment (resumes['freres-1-saison1']), ne sont jamais
+// modifiés : tant que le résumé commun n'est pas écrit, ils sont repris à la suite.
 const RESUME_KEY = 'resumes-periodes';
 const resumes = loadJSON(RESUME_KEY);
+function summaryText(period) {
+  if (resumes[period] != null) return resumes[period];
+  const old = [1, 2, 3].map(n => [n, resumes[`freres-${n}-${period}`]]).filter(([, t]) => t);
+  return old.length > 1 ? old.map(([n, t]) => `${sermentPrefix(n)} : ${t}`).join('\n\n') : old.length ? old[0][1] : '';
+}
 function periodSummary(id, label, last) {
   const write = () => openSign({
     book: true, noBullets: true, title: `Résumé - ${label}`, lines: bookLinesFor(`Résumé - ${label}`), width: BOOK_TEXT_W, fixed: [],
-    initial: resumes[id] || '',
-    onDone: t => { const v = cleanDesc(t); if (v) resumes[id] = v; else delete resumes[id]; saveJSON(RESUME_KEY, resumes); renderGui(); },
+    initial: summaryText(id),
+    onDone: t => { resumes[id] = cleanDesc(t); saveJSON(RESUME_KEY, resumes); renderGui(); },
   });
   return {
     image: 'livre_resume', when: () => periodDone(last), action: write,
-    tooltip: () => [`§aRésumé - ${label}`, '§7Ce qu\'il s\'est passé pendant cette période.',
-      ...(resumes[id] ? ['', ...wrapText(resumes[id], 200).slice(0, 8).map(l => '§f' + l)] : ['', '§8Pas encore écrit.']),
-      '', resumes[id] ? '§eClique pour modifier !' : '§eClique pour écrire !'],
+    tooltip: () => {
+      const text = summaryText(id);
+      return [`§aRésumé - ${label}`, '§7Ce qu\'il s\'est passé pendant cette période.',
+        ...(text ? ['', ...wrapText(text, 200).slice(0, 8).map(l => '§f' + l)] : ['', '§8Pas encore écrit.']),
+        '', text ? '§eClique pour modifier !' : '§eClique pour écrire !'];
+    },
   };
 }
-for (const n of [1, 2, 3]) {
-  const periods = [...[1, 2, 3, 4].map(k => `saison${k}`), ...Array.from({ length: 12 }, (_, i) => `round${i + 1}`)];
-  for (const period of periods) {
-    const id = `freres-${n}-${period}`;
-    const label = period.replace(/^saison/, 'Saison ').replace(/^round/, 'Round ');   // « saison2 » -> « Saison 2 »
-    const k = +period.replace(/\D/g, '');
-    const [first, last] = period.startsWith('saison') ? [3 * k - 2, 3 * k] : [k, k];   // mois du serment couverts
-    PAGES[id] = { title: `${label} - Serment S ${n}`, slots: { ...freresSlots(n, id), ...(period.startsWith('round') ? tomorrowClock(first, last, '5,8') : {}), ...(period.startsWith('saison') ? roundCompass(n, k) : { ...seasonEye(n, Math.ceil(k / 3)), ...seasonGoals(n, Math.ceil(k / 3)), ...roundSprouts(id) }), ...navSlots(`serment${n}`), [period.startsWith('saison') ? '5,0' : '5,1']: periodSummary(id, label, last) } };
-    // Sous-pages (vides pour l'instant) ouvertes par la TNT et l'étiquette.
-    PAGES[`${id}-actions`] = { title: "Objectifs d'Action", slots: navSlots(id) };
-    PAGES[`${id}-identite`] = { title: "Objectifs d'Identité", slots: navSlots(id) };
-  }
+// « saison2 » -> « Saison 2 »
+function periodLabel(period) { return period.replace(/^saison/, 'Saison ').replace(/^round/, 'Round '); }
+// « freres-1-round4 » (serment + période) -> page « round4 »
+function periodPage(id) { return id.replace(/^freres-\d-/, ''); }
+const PERIODS = [...[1, 2, 3, 4].map(k => `saison${k}`), ...Array.from({ length: 12 }, (_, i) => `round${i + 1}`)];
+// Serments montrés sur ces pages : ceux qui ont un nom, et ceux sans nom mais avec des objectifs écrits (rien n'est caché).
+const shownSerments = () => [1, 2, 3].filter(n => sermentSuffix(n)
+  || [resultGoals, actionGoals, identityGoals].some(g => Object.keys(g).some(k => k.startsWith(`freres-${n}-`) && g[k])));
+// Ligne d'un serment (rangée r) : son livre, puis ses 3 objectifs ; sur un round, une pousse (arbres) à droite de chacun, et
+// les objectifs de la saison rappelés dans l'overlay.
+function sermentRow(n, period, r) {
+  const id = `freres-${n}-${period}`, round = period.startsWith('round'), season = round && Math.ceil(+period.slice(5) / 3), sid = `freres-${n}-saison${season}`;
+  const seasonLines = [() => resultGoal(sid) ? ['', '§f' + resultGoal(sid)] : [], () => actionGoalLines(sid), () => identityGoalLines(sid)];
+  const out = { [`${r},0`]: {
+    item: 'book', count: n, open: 'mes-serments',
+    tooltip: () => ['§a' + sermentTitle(n), ...descLines((sermentInfo[n] || {}).description), '', '§eClique pour modifier tes serments !'],
+  } };
+  freresSlots(id).forEach((slot, i) => {
+    out[`${r},${2 + 2 * i}`] = { ...slot, tooltip: () => {
+      const [title, ...rest] = slot.tooltip(), last = rest.splice(-2), more = round ? seasonLines[i]().slice(1) : [];
+      return [title, '§b' + sermentTitle(n), ...rest, ...(more.length ? ['', `§6Objectif de la Saison ${season} :`, ...more] : []), ...last];
+    } };
+  });
+  if (round) [resultSprout(id), goalsSprout(id, 'action', 2), goalsSprout(id, 'identite', 3)].forEach((slot, i) => {
+    out[`${r},${3 + 2 * i}`] = { ...slot, tooltip: () => { const [title, ...rest] = slot.tooltip(); return [title, '§b' + sermentTitle(n), ...rest]; } };
+  });
+  return out;
+}
+// (Re)construit la page d'une saison ou d'un round : à chaque ouverture, les serments ont pu changer.
+function buildPeriod(period) {
+  const k = +period.replace(/\D/g, ''), season = period.startsWith('saison'), label = periodLabel(period);
+  const [first, last] = season ? [3 * k - 2, 3 * k] : [k, k];   // mois couverts
+  const list = shownSerments(), rows = [[], [2], [1, 3], [1, 2, 3]][list.length];
+  const slots = {
+    ...Object.assign({}, ...list.map((n, i) => sermentRow(n, period, rows[i]))),
+    ...(list.length ? {} : { '2,4': { image: 'carotte_doree', open: 'mes-serments', tooltip: ['§aAucun serment', '§7Crée ton premier serment', '§7pour écrire ses objectifs.', '', '§eClique pour le créer !'] } }),
+    ...(season ? roundCompass(k) : { ...tomorrowClock(first, last, '5,8'), ...seasonEye(Math.ceil(k / 3)) }),
+    ...navSlots('serments'),
+    [season ? '5,0' : '5,1']: periodSummary(period, label, last),
+  };
+  PAGES[period] = { title: label, slots };
+}
+PERIODS.forEach(buildPeriod);
+// Anciennes adresses (une page par serment) -> pages communes
+function legacyPage(page) {
+  if (/^freres-\d-(saison|round)\d+/.test(page)) return periodPage(page).replace(/-(actions|identite)$/, '');
+  return /^serment\d$/.test(page) ? 'serments' : page === 'renommer' ? 'mes-serments' : page;
 }
 
 const pageTitle = id => { const t = PAGES[id].title; return typeof t === 'function' ? t() : t; };
-Object.entries(PAGES).forEach(([id, page]) => { if (!/^(todo|agenda|arbre)/.test(id)) numberDuplicates(page.slots); });
+Object.entries(PAGES).forEach(([id, page]) => { if (!/^(todo|agenda|arbre|saison|round)/.test(id)) numberDuplicates(page.slots); });
 
 // --- Arbres de Progression ---
 // Pages « arbres », « arbres-2 »… : 6 arbres par page (rangées 1 et 3, colonnes 2 / 4 / 6), la tête verte en
@@ -1875,7 +1901,8 @@ const prevPageSlot = (k, pageId) => k > 1 ? { '5,0': { item: 'arrow', tooltip: [
 // Listes d'arbres : la liste principale (« arbres », « arbres-2 »…) et les listes créées depuis une page de round
 // (groupe « <round>-action » ou « <round>-identite » : un arbre par phrase des Objectifs d'Action / d'Identité).
 const groupPageId = (groupe, k) => `arbres-g-${groupe}${k > 1 ? `-p${k}` : ''}`;
-const groupBack = groupe => groupe.replace(/-(action|identite)$/, '');
+const groupOrigin = groupe => groupe.replace(/-(action|identite)$/, '');   // « freres-1-round4 »
+const groupBack = groupe => periodPage(groupOrigin(groupe));
 const groupTitle = groupe => groupe.endsWith('-action') ? "Arbres d'Action" : "Arbres d'Identité";
 // La liste principale montre tous les arbres ; ceux d'un round sont aussi dans leur liste à part.
 function arbreLists() {
@@ -1918,16 +1945,17 @@ function deleteArbre(a) {
 // Livre en haut à droite de la page d'un arbre : page de round d'où il vient (pousses), numéroté avec le serment.
 // Arbre créé à la main : pas de livre.
 const arbreOrigin = a => {
-  const origin = a.source ? a.source.replace(/-resultat$/, '') : a.groupe ? groupBack(a.groupe) : null;
-  return origin && PAGES[origin] ? origin : null;
+  const origin = a.source ? a.source.replace(/-resultat$/, '') : a.groupe ? groupOrigin(a.groupe) : null;
+  return origin && PAGES[periodPage(origin)] ? origin : null;
 };
-const originLines = a => arbreOrigin(a) ? ['§8' + pageTitle(arbreOrigin(a))] : [];   // ligne sous le titre des bulles
+const originTitle = id => `${periodLabel(periodPage(id))} - ${sermentPrefix(id.split('-')[1])}`;
+const originLines = a => arbreOrigin(a) ? ['§8' + originTitle(arbreOrigin(a))] : [];   // ligne sous le titre des bulles
 function originBook(a) {
   const origin = arbreOrigin(a);
   if (!origin) return {};
   return { '0,8': {
-    item: 'book', count: Number(origin.split('-')[1]), open: origin,
-    tooltip: () => ['§aOrigine', `§7${pageTitle(origin)}`, '', '§eClique pour y aller !'],
+    item: 'book', count: Number(origin.split('-')[1]), open: periodPage(origin),
+    tooltip: () => ['§aOrigine', `§7${originTitle(origin)}`, '', '§eClique pour y aller !'],
   } };
 }
 // Renommer un arbre : titre (panneau, 2 lignes) puis description (livre, comme à la création).
@@ -2205,7 +2233,7 @@ function resultSprout(id) {
         refreshArbres();
       }
       const n = arbres.indexOf(tree()) + 1;
-      arbreFrom[n] = id;   // retour : la page du round
+      arbreFrom[n] = periodPage(id);   // retour : la page du round
       location.hash = `arbre-${n}`;
     },
   };
@@ -2235,7 +2263,7 @@ const FILES = [
   'generic_54', 'ascii', 'accented', 'black_stained_glass', 'normal',
   'diamond_sword', 'painting', 'book', 'writable_book', 'clock_00', 'bone',
   'name_tag', 'barrier', 'redstone_torch', 'cookie', 'paper',
-  'arrow', 'boussole_violette', 'livre_resume', 'tete_plus', 'tete_plus_bleue', 'bouton_bois', 'bouton_pierre', 'jukebox', 'cadre_da', 'arbres_progression', 'steve', 'ender_pearl', 'boussole', 'oeil_ender', 'lingot_netherite', 'minecart_tnt', 'laisse', 'carte_vide', 'papier_agenda', 'book_gui', 'page_forward', 'page_forward_highlighted', 'page_backward', 'page_backward_highlighted', ...['blanche', 'rouge', 'orange', 'verte', 'jaune', 'fantome', 'repos'].map(c => `journee/${c}`), ...[1, 2, 3, 4, 5].map(n => `actions/${n}`), 'gold_ingot', 'tnt_top', 'tnt_side', 'blue_terracotta', 'green_terracotta', 'black_terracotta', 'cyan_terracotta', 'oak', 'button', 'button_highlighted', 'green_dye', 'lime_dye', 'lime_stained_glass', 'yellow_stained_glass', 'orange_stained_glass', 'red_stained_glass', 'tete_plus_verte', 'tete_plus_rouge', 'tete_x_rouge', 'tete_valider', 'bloc_rouge', 'bloc_vert', 'bloc_jaune', 'arbre_fini', 'arbre_en_cours', 'etape_valider', 'etape_devalider', 'fil', 'bouleau', 'pierre_fond', 'arbre_logo', 'orbe_xp', 'epingle', 'elytres', 'terminer', 'panneau', 'pousse', 'beacon', 'tournesol', ...['toile', 'enclume', 'pot', 'pepite', 'bloc_commande', 'minecart_tnt'].map(n => `arbres/${n}`),
+  'arrow', 'boussole_violette', 'livre_resume', 'carotte_doree', 'tete_plus', 'tete_plus_bleue', 'bouton_bois', 'bouton_pierre', 'jukebox', 'cadre_da', 'arbres_progression', 'steve', 'ender_pearl', 'boussole', 'oeil_ender', 'lingot_netherite', 'minecart_tnt', 'laisse', 'carte_vide', 'papier_agenda', 'book_gui', 'page_forward', 'page_forward_highlighted', 'page_backward', 'page_backward_highlighted', ...['blanche', 'rouge', 'orange', 'verte', 'jaune', 'fantome', 'repos'].map(c => `journee/${c}`), ...[1, 2, 3, 4, 5].map(n => `actions/${n}`), 'gold_ingot', 'tnt_top', 'tnt_side', 'blue_terracotta', 'green_terracotta', 'black_terracotta', 'cyan_terracotta', 'oak', 'button', 'button_highlighted', 'green_dye', 'lime_dye', 'lime_stained_glass', 'yellow_stained_glass', 'orange_stained_glass', 'red_stained_glass', 'tete_plus_verte', 'tete_plus_rouge', 'tete_x_rouge', 'tete_valider', 'bloc_rouge', 'bloc_vert', 'bloc_jaune', 'arbre_fini', 'arbre_en_cours', 'etape_valider', 'etape_devalider', 'fil', 'bouleau', 'pierre_fond', 'arbre_logo', 'orbe_xp', 'epingle', 'elytres', 'terminer', 'panneau', 'pousse', 'beacon', 'tournesol', ...['toile', 'enclume', 'pot', 'pepite', 'bloc_commande', 'minecart_tnt'].map(n => `arbres/${n}`),
   'crafting_table_top', 'crafting_table_front', 'crafting_table_side',
   'barrel_top', 'barrel_side',
 ];
@@ -2544,8 +2572,6 @@ function currentSlots() {
 // Les pages en grille (actions, agendas) donnent directement leurs cases mobiles avec des clés « m<rangée>,<col> ».
 const MOBILE_COLS = [0, 0, 0, 1, 2, 3, 4, 4, 4];
 const MOBILE_NAV_COLS = [0, 0, 1, 1, 2, 3, 3, 4, 4];
-// Pages de serment : 4 tableaux (colonnes 1-2) et 12 rounds (colonnes 6-7, rangées 0 à 5) gardent leurs rangées.
-const MOBILE_PAGE_COLS = id => /^serment\d+$/.test(id) ? { 1: 0, 2: 1, 6: 3, 7: 4 } : null;
 // Places choisies à la main sur téléphone (clé ordinateur -> clé mobile), avant le placement automatique.
 const MOBILE_PLACES = {
   action: { '1,4': '1,2', '2,4': '2,2', '4,0': '8,0', '4,1': '9,0', '4,6': '7,4', '4,7': '8,4', '4,8': '9,4' },
@@ -2556,13 +2582,17 @@ const MOBILE_PLACES = {
   // au-dessus du papier puis les blocs rouge, vert et jaune
   arbre: { '4,0': '9,0', '3,8': '8,4', '2,8': '7,4', '1,8': '6,4', '2,0': '2,0' },   // « Terminer quand même » : 2 cases sous la tête rouge
   etape: { '4,0': '9,0', '4,8': '9,4' },   // page d'une étape : livre au-dessus de l'étiquette, fil au-dessus de la bûche
-  // pages des serments : boussole violette (jours avant le prochain round) en haut à gauche, à côté des rounds
-  ...Object.fromEntries([1, 2, 3].map(n => [`serment${n}`, { '0,8': '0,0' }])),
-  serments: { '0,8': '0,2' },
-  round: { '5,1': '9,0' },   // round terminé : livre du résumé au-dessus de l'œil (la flèche et la barrière ne bougent pas)
+  // saison / round : une ligne par serment (livre à gauche, ses 3 objectifs à droite) ; round : les pousses juste dessous,
+  // et le livre du résumé au-dessus de l'œil
+  ...(() => {
+    const at = { 1: 1, 2: 4, 3: 7 }, rows = [1, 2, 3], saison = {}, round = { '5,1': '9,0' };
+    for (const r of rows) for (const o of [saison, round]) { o[`${r},0`] = `${at[r]},0`; [2, 4, 6].forEach((c, i) => { o[`${r},${c}`] = `${at[r]},${2 + i}`; }); }
+    for (const r of rows) [3, 5, 7].forEach((c, i) => { round[`${r},${c}`] = `${at[r] + 1},${2 + i}`; });
+    return { saison, round };
+  })(),
 };
 // Pages construites pour chaque arbre (arbre-1, arbre-2…) : mêmes places à la main pour toutes.
-const placesId = id => /^arbre-\d+$/.test(id) ? 'arbre' : /^etape-/.test(id) ? 'etape' : /^freres-\d-round\d+$/.test(id) ? 'round' : id;
+const placesId = id => /^arbre-\d+$/.test(id) ? 'arbre' : /^etape-/.test(id) ? 'etape' : /^round\d+$/.test(id) ? 'round' : /^saison\d+$/.test(id) ? 'saison' : id;
 // Téléphone : titre dans un bloc de couleur (façon Timeblock) sur les 3 cases de droite, à côté de l'item
 // placé en colonne 0 (clé ordinateur -> couleur, ou { color, gradient: [haut, bas], text }) ; même overlay
 // et même clic que l'item.
@@ -2584,13 +2614,16 @@ const slotTitle = slot => {
 const MOBILE_PLACES_DA2 = {
   // Profil : les 5 lignes ; cadre, tête, jukebox et perle de l'Ender passent dans le menu de la tête (en haut à gauche)
   main: { '2,4': '1,0', '2,1': '3,0', '3,1': '5,0', '2,5': '7,0', '2,6': '9,0', '3,5': '11,0' },   // (Profil jamais affiché sur téléphone)
-  // Les Pilliers Temporels : un serment par ligne (livre à gauche, titre et description à droite), sans les vitres
-  serments: { '0,2': '2,0', '0,4': '4,0', '0,6': '6,0', '0,8': '0,2' },   // boussole violette : en haut au centre
+  // Les Pilliers Temporels : carotte et boussole en haut, 4 saisons à gauche, 12 rounds à droite (rangées 2 à 7)
+  serments: { '0,0': '0,0', '0,8': '0,4', '2,1': '4,0', '2,2': '4,1', '3,1': '5,0', '3,2': '5,1',
+    ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`${Math.floor(i / 2)},${6 + i % 2}`, `${2 + Math.floor(i / 2)},${3 + i % 2}`])) },
+  // Mes Serments : un serment par ligne (livre à gauche, titre et description à droite), sans les vitres
+  'mes-serments': { '0,2': '2,0', '0,4': '4,0', '0,6': '6,0' },
 };
 const MOBILE_HIDE_DA2 = { main: ['0,0', '1,4', '5,0', '5,8'] };
 const MOBILE_LABELS_DA2 = {
   main: MOBILE_LABELS.main,
-  serments: { '0,2': '#4599DF', '0,4': '#88B253', '0,6': '#E25D33' },
+  'mes-serments': { '0,2': '#4599DF', '0,4': '#88B253', '0,6': '#E25D33' },
 };
 const mobileCache = { minecraft: new WeakMap(), test: new WeakMap() };   // une disposition par D.A
 // D.A test sur ordinateur : mêmes lignes façon « succès » que sur téléphone, deux par ligne (item en colonne 0 ou 6,
@@ -2599,7 +2632,7 @@ const PC_PLACES_DA2 = {
   // Profil : Pilliers Temporels en haut au centre, puis Arbres / Liste de choses à faire / Agenda côte à côte (blocs étroits)
   // Racines sous Arbre de progression (tout remonte d'une rangée pour leur laisser la place)
   main: { '1,4': '0,10', '2,4': '0,3', '2,1': { to: '2,0', narrow: true }, '3,1': { to: '4,0', narrow: true }, '2,5': { to: '2,4', narrow: true }, '2,6': { to: '2,8', narrow: true }, '3,5': { to: '4,4', narrow: true } },
-  serments: { '0,2': '1,0', '0,4': '1,6', '0,6': '3,0' },
+  'mes-serments': { '0,2': '1,0', '0,4': '1,6', '0,6': '3,0' },
 };
 // Ordinateur : cases décrites en 9 x 6 replacées dans le coffre de 11 x 7 : bords gauche / droit aux bords
 // (colonnes 0 et 10), le reste décalé d'une colonne (le centre reste au centre) ; barre du bas (rangée 5) en rangée 6. Clés « v » : déjà placées.
@@ -2608,6 +2641,8 @@ const deskKey = key => { const [r, c] = key.split(',').map(Number); return `${r 
 const deskCache = { minecraft: new WeakMap(), test: new WeakMap() };
 // Places choisies à la main sur ordinateur (clé 9 x 6 -> case du coffre 11 x 7), dans les deux D.A.
 const DESK_PLACES = {
+  saison: { '1,0': '1,1', '2,0': '2,1', '3,0': '3,1' },   // saison / round : livre du serment, une case vide, puis ses objectifs
+  round: { '1,0': '1,1', '2,0': '2,1', '3,0': '3,1' },
   // page d'une action : terminée / supprimer collés à gauche, les 3 priorités collées à droite
   action: { '4,1': '4,1', '4,6': '4,8', '4,7': '4,9', '4,8': '4,10' },
   arbre: { '4,0': '5,0', '3,8': '4,10', '2,8': '3,10', '1,8': '2,10' },   // améthyste au-dessus de l'orbe ; rouge, vert, jaune au-dessus du papier (une case vide entre)
@@ -2640,7 +2675,7 @@ function mobileSlots(id, slots) {
   const cache = mobileCache[da];
   if (cache.has(slots)) return cache.get(slots);
   const da2 = da === 'test' && MOBILE_PLACES_DA2[id];
-  const out = {}, special = MOBILE_PAGE_COLS(id);
+  const out = {};
   const place = (r, c, slot) => {
     for (let d = 0; d < 5; d++)   // place libre la plus proche dans la rangée, puis rangées suivantes
       for (const cc of [c - d, c + d]) if (cc >= 0 && cc < 5 && !out[`${r},${cc}`]) { out[`${r},${cc}`] = slot; return; }
@@ -2666,8 +2701,7 @@ function mobileSlots(id, slots) {
       if (c === 0 || c === 8) out[`${scrolling ? 'v' : ''}0,${c === 0 ? 0 : 4}`] = slot;
       continue;
     }
-    if (special && special[c] != null) place(r, special[c], slot);
-    else if (r === 5) place(MOBILE_NAV, MOBILE_NAV_COLS[c], slot);
+    if (r === 5) place(MOBILE_NAV, MOBILE_NAV_COLS[c], slot);
     else place(r, MOBILE_COLS[c], slot);
   }
   cache.set(slots, out);
@@ -3464,7 +3498,8 @@ function showPageFromHash() {
   if (sign.cfg) closeSign();
   if (dialog.cfg) closeConfirm();
   if (tb.date) closeTimeblock(false);
-  const page = location.hash.slice(1);
+  const page = legacyPage(location.hash.slice(1));
+  if (PERIODS.includes(page)) buildPeriod(page);
   state.page = defaultPage(PAGES[page] ? page : 'main');
   if (state.page === 'progression' || state.page.startsWith('prog-archive-')) { openProg(); return; }   // écran à part (fond de pierre, étapes)
   if (pg.open) closeProg();
@@ -6088,7 +6123,7 @@ function da2PeriodHtml(n, kind, k) {
   const shown = da2.expanded ? trees : trees.slice(0, DA2_GOALS);
   const title = kind === 'round' ? `Round ${k}` : `Saison ${k}`;
   return `<div class="period"><h2 class="mc">${title}<small>${kind === 'round' ? 'glisse → saison' : '← round'}</small></h2>
-    ${shown.length ? shown.map(da2GoalHtml).join('') : `<div class="empty" data-open="${id}">Aucun objectif pour ce ${kind === 'round' ? 'round' : 'cette saison'} : touche pour en créer.</div>`}
+    ${shown.length ? shown.map(da2GoalHtml).join('') : `<div class="empty" data-open="${periodPage(id)}">Aucun objectif pour ce ${kind === 'round' ? 'round' : 'cette saison'} : touche pour en créer.</div>`}
     ${trees.length > DA2_GOALS ? `<button class="btn mc" data-more>${da2.expanded ? "Moins d'Objectif" : "Plus d'Objectif"}</button>` : ''}</div>`;
 }
 // Points sous la carte + round / saison du Serment affiché : reconstruits seuls quand on change de Serment
@@ -6159,7 +6194,7 @@ da2Home.addEventListener('click', ev => {
   if (t.dataset.more != null) { da2.expanded = !da2.expanded; renderDa2Periods(); return; }
   if (t.dataset.switchDa != null) { toggleDaStyle(); return; }
   if (t.dataset.agenda != null) { openTimeblock(formatDate(new Date()), null); return; }
-  if (t.dataset.serment) { const k = +t.dataset.serment; if (sermentSuffix(k)) location.hash = `serment${k}`; else editSerment(k, renderGui); return; }
+  if (t.dataset.serment) { const k = +t.dataset.serment; if (sermentSuffix(k)) location.hash = 'serments'; else editSerment(k, renderGui); return; }
   if (t.dataset.open) location.hash = t.dataset.open;
 });
 // Affiche / cache la page d'accueil (cachée sous un panneau, un livre, une question… ouverts par-dessus) ; true si elle est
@@ -7004,7 +7039,8 @@ async function main() {
   HEADS.profile = headFaces(T.steve);
   HEADS.steve = headFaces(T.steve);   // tête neutre (menu « Modifier le profil »)
   if (profile.skin) loadSkin(profile.skin).then(img => { HEADS.profile = headFaces(img); renderGui(); }, () => {});
-  const page = location.hash.slice(1);
+  const page = legacyPage(location.hash.slice(1));
+  if (PERIODS.includes(page)) buildPeriod(page);
   state.page = defaultPage(PAGES[page] ? page : 'main');
   resize();
   addEventListener('resize', resize);
