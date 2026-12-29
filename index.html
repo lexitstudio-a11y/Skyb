@@ -358,7 +358,9 @@ function periodTooltip(name, firstMonth, lastMonth, id) {
       ? [`§7Du §e${addMonths(dates.start, firstMonth - 1)}`, `§7au §e${dayBefore(addMonths(dates.start, lastMonth))}`]
       : ["§7Dates : §cdate d'entrée non définie"];
     const reminder = id && !summaryText(id) ? [`§6Résumez votre ${id.includes('saison') ? 'saison' : 'round'} en cliquant sur le livre enchanté`] : [];
-    const status = periodDone(lastMonth) ? ['§cTerminé', ...reminder] : periodCurrent(firstMonth, lastMonth) ? ['§aEn cours'] : [];
+    // résumé écrit dans le livre enchanté : affiché sous « Terminé »
+    const summary = id && summaryText(id) ? ['', ...summaryLines(id)] : [];
+    const status = periodDone(lastMonth) ? ['§cTerminé', ...reminder, ...summary] : periodCurrent(firstMonth, lastMonth) ? ['§aEn cours'] : [];
     return [name, ...period, months, ...status, ...(id && missingIn(id).length ? ['', '§cObjectifs à remplir :', ...missingIn(id)] : []), '', '§eClique pour voir !'];
   };
 }
@@ -1626,6 +1628,12 @@ function summaryText(period) {
   const old = [1, 2, 3].map(n => [n, resumes[`freres-${n}-${period}`]]).filter(([, t]) => t);
   return old.length > 1 ? old.map(([n, t]) => `${sermentPrefix(n)} : ${t}`).join('\n\n') : old.length ? old[0][1] : '';
 }
+// Résumé pour un overlay (qui passe lui-même à la ligne) : le début seulement s'il est long, la suite est dans le livre.
+function summaryLines(period) {
+  const text = summaryText(period), max = 300;
+  const short = text.length > max ? text.slice(0, max).replace(/\s+\S*$/, '') + '...' : text;
+  return short.split('\n').map(l => l.trim() ? '§f' + l : '');
+}
 function periodSummary(id, label, last) {
   const write = () => openSign({
     book: true, noBullets: true, title: `Résumé - ${label}`, lines: bookLinesFor(`Résumé - ${label}`), width: BOOK_TEXT_W, fixed: [],
@@ -1637,7 +1645,7 @@ function periodSummary(id, label, last) {
     tooltip: () => {
       const text = summaryText(id);
       return [`§aRésumé - ${label}`, '§7Ce qu\'il s\'est passé pendant cette période.',
-        ...(text ? ['', ...wrapText(text, 200).slice(0, 8).map(l => '§f' + l)] : ['', '§8Pas encore écrit.']),
+        ...(text ? ['', ...summaryLines(id)] : ['', '§8Pas encore écrit.']),
         '', text ? '§eClique pour modifier !' : '§eClique pour écrire !'];
     },
   };
