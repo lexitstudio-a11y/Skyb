@@ -577,7 +577,7 @@ function deleteSerment(n) {
     question: 'Supprimer ce serment ?', detail: [sermentTitle(n), '', 'Ses objectifs de saisons et de rounds', 'seront effacés. Cette action est définitive.'],
     noLabel: 'Annuler', yesLabel: `§cSupprimer le serment S ${n}`,
     onYes: () => {
-      delete sermentInfo[n];
+      sermentInfo[n] = { suffix: '', description: '' };   // vide, mais présent : sinon S 1 et S 2 reprennent leur ancien nom par défaut au rechargement
       saveJSON(SERMENTS_KEY, sermentInfo);
       const mine = k => k.startsWith(`freres-${n}-`);
       for (const [goals, key] of [[resultGoals, RESULT_KEY], [actionGoals, ACTION_KEY], [identityGoals, IDENTITY_KEY]]) {
@@ -1435,10 +1435,10 @@ const resultGoal = id => resultGoals[id] || '';
 function editResultGoal(id) {
   openSign({
     title: 'Objectif de Résultat',
-    lines: 1, fixed: ['', '^^^^^^^^^^^^', 'Objectif de Résultat', ''],
-    initial: resultGoal(id),
+    lines: 2, fixed: ['', '', '^^^^^^^^^^^^', 'Obj.Résultat'],
+    initial: wrapForSign(resultGoal(id), 2),
     onDone: text => {
-      const t = text.trim();
+      const t = text.split('\n').map(l => l.trim()).filter(Boolean).join(' ');   // gardé sur une seule ligne
       if (t) resultGoals[id] = t; else delete resultGoals[id];
       saveJSON(RESULT_KEY, resultGoals);
     },
@@ -1454,7 +1454,7 @@ const actionGoalLines = id => {
 };
 function editActionGoals(id) {
   openSign({
-    book: true, title: "Objectifs d'Action",
+    book: true, title: 'Obj.Action',
     lines: BOOK_LINES, width: BOOK_TEXT_W, fixed: [],
     initial: actionGoals[id] || '',
     onDone: text => {
@@ -1477,7 +1477,7 @@ const identityGoalLines = id => {
 };
 function editIdentityGoals(id) {
   openSign({
-    book: true, title: "Objectifs d'Identité", placeholders: IDENTITY_EXAMPLES,
+    book: true, title: 'Obj.Identité', placeholders: IDENTITY_EXAMPLES,
     lines: BOOK_LINES, width: BOOK_TEXT_W, fixed: [],
     initial: identityGoals[id] || '',
     onDone: text => {
