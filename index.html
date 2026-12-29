@@ -565,7 +565,7 @@ function deleteSerment(n) {
       delete sermentInfo[n];
       saveJSON(SERMENTS_KEY, sermentInfo);
       const mine = k => k.startsWith(`freres-${n}-`);
-      for (const [goals, key] of [[resultGoals, RESULT_KEY], [actionGoals, ACTION_KEY], [identityGoals, IDENTITY_KEY]]) {
+      for (const [goals, key] of [[resultGoals, RESULT_KEY], [actionGoals, ACTION_KEY], [identityGoals, IDENTITY_KEY], [resumes, RESUME_KEY]]) {
         for (const k of Object.keys(goals)) if (mine(k)) delete goals[k];
         saveJSON(key, goals);
       }
@@ -1633,6 +1633,22 @@ function seasonEye(n, season) {
     },
   };
 }
+// Saison / round terminé : livre en bas à gauche (à droite de l'œil sur les rounds) pour écrire le résumé de la période.
+const RESUME_KEY = 'resumes-periodes';
+const resumes = loadJSON(RESUME_KEY);
+function periodSummary(id, label, last) {
+  const write = () => openSign({
+    book: true, noBullets: true, title: `Résumé - ${label}`, lines: bookLinesFor(`Résumé - ${label}`), width: BOOK_TEXT_W, fixed: [],
+    initial: resumes[id] || '',
+    onDone: t => { const v = cleanDesc(t); if (v) resumes[id] = v; else delete resumes[id]; saveJSON(RESUME_KEY, resumes); renderGui(); },
+  });
+  return {
+    image: 'livre_resume', when: () => periodDone(last), action: write,
+    tooltip: () => [`§aRésumé - ${label}`, '§7Ce qu\'il s\'est passé pendant cette période.',
+      ...(resumes[id] ? ['', ...wrapText(resumes[id], 200).slice(0, 8).map(l => '§f' + l)] : ['', '§8Pas encore écrit.']),
+      '', resumes[id] ? '§eClique pour modifier !' : '§eClique pour écrire !'],
+  };
+}
 for (const n of [1, 2, 3]) {
   const periods = [...[1, 2, 3, 4].map(k => `saison${k}`), ...Array.from({ length: 12 }, (_, i) => `round${i + 1}`)];
   for (const period of periods) {
@@ -1640,7 +1656,7 @@ for (const n of [1, 2, 3]) {
     const label = period.replace(/^saison/, 'Saison ').replace(/^round/, 'Round ');   // « saison2 » -> « Saison 2 »
     const k = +period.replace(/\D/g, '');
     const [first, last] = period.startsWith('saison') ? [3 * k - 2, 3 * k] : [k, k];   // mois du serment couverts
-    PAGES[id] = { title: `${label} - Serment S ${n}`, slots: { ...freresSlots(n, id), ...(period.startsWith('round') ? tomorrowClock(first, last, '5,8') : {}), ...(period.startsWith('saison') ? roundCompass(n, k) : { ...seasonEye(n, Math.ceil(k / 3)), ...seasonGoals(n, Math.ceil(k / 3)), ...roundSprouts(id) }), ...navSlots(`serment${n}`) } };
+    PAGES[id] = { title: `${label} - Serment S ${n}`, slots: { ...freresSlots(n, id), ...(period.startsWith('round') ? tomorrowClock(first, last, '5,8') : {}), ...(period.startsWith('saison') ? roundCompass(n, k) : { ...seasonEye(n, Math.ceil(k / 3)), ...seasonGoals(n, Math.ceil(k / 3)), ...roundSprouts(id) }), ...navSlots(`serment${n}`), [period.startsWith('saison') ? '5,0' : '5,1']: periodSummary(id, label, last) } };
     // Sous-pages (vides pour l'instant) ouvertes par la TNT et l'étiquette.
     PAGES[`${id}-actions`] = { title: "Objectifs d'Action", slots: navSlots(id) };
     PAGES[`${id}-identite`] = { title: "Objectifs d'Identité", slots: navSlots(id) };
@@ -2217,7 +2233,7 @@ const FILES = [
   'generic_54', 'ascii', 'accented', 'black_stained_glass', 'normal',
   'diamond_sword', 'painting', 'book', 'writable_book', 'clock_00', 'bone',
   'name_tag', 'barrier', 'redstone_torch', 'cookie', 'paper',
-  'arrow', 'boussole_violette', 'tete_plus', 'tete_plus_bleue', 'bouton_bois', 'bouton_pierre', 'jukebox', 'cadre_da', 'arbres_progression', 'steve', 'ender_pearl', 'boussole', 'oeil_ender', 'lingot_netherite', 'minecart_tnt', 'laisse', 'carte_vide', 'papier_agenda', 'book_gui', 'page_forward', 'page_forward_highlighted', 'page_backward', 'page_backward_highlighted', ...['blanche', 'rouge', 'orange', 'verte', 'jaune', 'fantome', 'repos'].map(c => `journee/${c}`), ...[1, 2, 3, 4, 5].map(n => `actions/${n}`), 'gold_ingot', 'tnt_top', 'tnt_side', 'blue_terracotta', 'green_terracotta', 'black_terracotta', 'cyan_terracotta', 'oak', 'button', 'button_highlighted', 'green_dye', 'lime_dye', 'lime_stained_glass', 'yellow_stained_glass', 'orange_stained_glass', 'red_stained_glass', 'tete_plus_verte', 'tete_plus_rouge', 'tete_x_rouge', 'tete_valider', 'bloc_rouge', 'bloc_vert', 'bloc_jaune', 'arbre_fini', 'arbre_en_cours', 'etape_valider', 'etape_devalider', 'fil', 'bouleau', 'pierre_fond', 'arbre_logo', 'orbe_xp', 'epingle', 'elytres', 'terminer', 'panneau', 'pousse', 'beacon', 'tournesol', ...['toile', 'enclume', 'pot', 'pepite', 'bloc_commande', 'minecart_tnt'].map(n => `arbres/${n}`),
+  'arrow', 'boussole_violette', 'livre_resume', 'tete_plus', 'tete_plus_bleue', 'bouton_bois', 'bouton_pierre', 'jukebox', 'cadre_da', 'arbres_progression', 'steve', 'ender_pearl', 'boussole', 'oeil_ender', 'lingot_netherite', 'minecart_tnt', 'laisse', 'carte_vide', 'papier_agenda', 'book_gui', 'page_forward', 'page_forward_highlighted', 'page_backward', 'page_backward_highlighted', ...['blanche', 'rouge', 'orange', 'verte', 'jaune', 'fantome', 'repos'].map(c => `journee/${c}`), ...[1, 2, 3, 4, 5].map(n => `actions/${n}`), 'gold_ingot', 'tnt_top', 'tnt_side', 'blue_terracotta', 'green_terracotta', 'black_terracotta', 'cyan_terracotta', 'oak', 'button', 'button_highlighted', 'green_dye', 'lime_dye', 'lime_stained_glass', 'yellow_stained_glass', 'orange_stained_glass', 'red_stained_glass', 'tete_plus_verte', 'tete_plus_rouge', 'tete_x_rouge', 'tete_valider', 'bloc_rouge', 'bloc_vert', 'bloc_jaune', 'arbre_fini', 'arbre_en_cours', 'etape_valider', 'etape_devalider', 'fil', 'bouleau', 'pierre_fond', 'arbre_logo', 'orbe_xp', 'epingle', 'elytres', 'terminer', 'panneau', 'pousse', 'beacon', 'tournesol', ...['toile', 'enclume', 'pot', 'pepite', 'bloc_commande', 'minecart_tnt'].map(n => `arbres/${n}`),
   'crafting_table_top', 'crafting_table_front', 'crafting_table_side',
   'barrel_top', 'barrel_side',
 ];
@@ -2541,9 +2557,10 @@ const MOBILE_PLACES = {
   // pages des serments : boussole violette (jours avant le prochain round) en haut à gauche, à côté des rounds
   ...Object.fromEntries([1, 2, 3].map(n => [`serment${n}`, { '0,8': '0,0' }])),
   serments: { '0,8': '0,2' },
+  round: { '5,1': '9,0' },   // round terminé : livre du résumé au-dessus de l'œil (la flèche et la barrière ne bougent pas)
 };
 // Pages construites pour chaque arbre (arbre-1, arbre-2…) : mêmes places à la main pour toutes.
-const placesId = id => /^arbre-\d+$/.test(id) ? 'arbre' : /^etape-/.test(id) ? 'etape' : id;
+const placesId = id => /^arbre-\d+$/.test(id) ? 'arbre' : /^etape-/.test(id) ? 'etape' : /^freres-\d-round\d+$/.test(id) ? 'round' : id;
 // Téléphone : titre dans un bloc de couleur (façon Timeblock) sur les 3 cases de droite, à côté de l'item
 // placé en colonne 0 (clé ordinateur -> couleur, ou { color, gradient: [haut, bas], text }) ; même overlay
 // et même clic que l'item.
@@ -6421,7 +6438,7 @@ function openAgendaDay(date) {
 addEventListener('keydown', ev => { if (ev.key === 'Escape' && !statsScreen.hidden && !sign.cfg) { ev.preventDefault(); closeBilanGraph(); } });
 addEventListener('resize', () => { if (!statsScreen.hidden) renderBilanGraph(); });
 
-const SYNC_KEYS = [PROG_KEY, DATES_KEY, PROFILE_KEY, SERMENTS_KEY, TODO_KEY, TODO_STATS_KEY, HABIT_KEY, ARBRES_KEY, AGENDA_KEY, RESULT_KEY, ACTION_KEY, IDENTITY_KEY, TB_KEY, TPL_KEY];
+const SYNC_KEYS = [RESUME_KEY, PROG_KEY, DATES_KEY, PROFILE_KEY, SERMENTS_KEY, TODO_KEY, TODO_STATS_KEY, HABIT_KEY, ARBRES_KEY, AGENDA_KEY, RESULT_KEY, ACTION_KEY, IDENTITY_KEY, TB_KEY, TPL_KEY];
 let markAppReady;
 const appReady = new Promise(res => { markAppReady = res; });   // textures et police chargées
 
