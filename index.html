@@ -5291,7 +5291,11 @@ function saveProg() {
   cloudChanged();
   buildEtapePages();
 }
-const progAt = (x, y) => prog.etapes.find(e => e.x === x && e.y === y);
+// Étape voisine reliée à e (sa suite, son sous-arbre ou l'étape dont elle part). On passe par les liens et non par la
+// case : les étapes d'un sous-arbre replié peuvent avoir la même case qu'une autre branche (voir progRows).
+const linkedAt = (e, dx, dy, list = prog.etapes) =>
+  list.find(q => (q.parent === e.id || e.parent === q.id) && q.x === e.x + dx && q.y === e.y + dy);
+const canSub = (e, list) => !linkedAt(e, 1, 0, list) && !inSubTree(e, list);   // pas de sous-arbre dans un sous-arbre
 // Prochaine étape à faire : parmi les étapes pas encore validées dont l'étape précédente l'est (ou la racine),
 // la plus haute dans l'arbre, puis la plus à gauche.
 function nextEtape() {
@@ -5389,7 +5393,7 @@ function progSpots() {
   if (!s) return [];
   // dessous : étape suivante ; à droite : sous-arbre de l'étape sélectionnée (validé avec elle, voir subTree)
   return [{ x: s.x, y: s.y + 1, niveau: s.niveau + 1, parent: s.id }, { x: s.x + 1, y: s.y, niveau: s.niveau + 1, parent: s.id, sub: true }]
-    .filter(p => !progAt(p.x, p.y) && !(p.sub && inSubTree(s, prog.etapes)));   // pas de sous-arbre dans un sous-arbre
+    .filter(p => p.sub ? canSub(s, prog.etapes) : !linkedAt(s, 0, 1));
 }
 // Étape qui fait partie d'un sous-arbre (numéro « 5-1 », « 5-2 »…)
 const inSubTree = (e, list) => !!stepLab(e, list).prefix;
@@ -5418,6 +5422,11 @@ function spotNum(spot) {
 // ids des 1res cases dépliées, pour la session).
 const openSubs = new Set();
 const isSubRoot = (e, list) => { const q = e.parent && list.find(k => k.id === e.parent); return !!q && e.x === q.x + 1 && e.y === q.y; };
+// 1re case du sous-arbre dont une étape fait partie (null : ligne principale)
+function parentSubRoot(e) {
+  for (let q = e; q; q = prog.etapes.find(k => k.id === q.parent)) if (isSubRoot(q, prog.etapes)) return q;
+  return null;
+}
 function hiddenSteps(list) {
   const hidden = new Set(), kids = id => list.filter(q => q.parent === id);
   for (const r of list) if (isSubRoot(r, list) && !openSubs.has(r.id)) {
@@ -5426,6 +5435,38 @@ function hiddenSteps(list) {
   }
   return hidden;
 }
+// Rangée affichée de chaque étape (id -> rangée) : sa rangée enregistrée, repoussée vers le bas quand son sous-arbre
+// toucherait celui, déplié, d'une étape plus haute. Rien n'est modifié dans les étapes. Étape repliée : rangée de la
+// 1re case de son sous-arbre. sel : étape sélectionnée (place gardée pour le « + » sous une 1re case encore seule).
+function progRows(list, sel) {
+  const hidden = hiddenSteps(list), rows = new Map(), kids = e => list.filter(q => q.parent === e.id);
+  // cases d'une branche, rangées relatives à sa 1re étape : [{ id, x, row }] ; sans id : case gardée libre
+  const layout = root => {
+    const out = [], used = new Set();
+    const walk = (e, from) => {
+      const block = [{ id: e.id, x: e.x, row: 0 }];
+      for (const c of kids(e)) if (c.y === e.y && !hidden.has(c.id)) {
+        const cells = layout(c), last = Math.max(...cells.map(k => k.row));
+        block.push(...cells);
+        if (cells.length > 1 || c.id === sel) block.push({ x: c.x, row: last + 1 });   // espace sous un sous-arbre déplié (« + »)
+      }
+      let row = from;
+      while (block.some(k => used.has(k.x + ',' + (row + k.row)))) row++;
+      for (const k of block) { used.add(k.x + ',' + (row + k.row)); out.push({ ...k, row: row + k.row }); }
+      for (const c of kids(e)) if (c.y !== e.y && !hidden.has(c.id)) walk(c, row + c.y - e.y);
+    };
+    walk(root, 0);
+    return out;
+  };
+  for (const root of list.filter(e => !e.parent || !list.some(q => q.id === e.parent)))
+    for (const k of layout(root)) if (k.id) rows.set(k.id, root.y + k.row);
+  const rowOf = e => { if (!rows.has(e.id)) { const q = list.find(k => k.id === e.parent); rows.set(e.id, q ? rowOf(q) : e.y); } return rows.get(e.id); };
+  list.forEach(rowOf);
+  return rows;
+}
+// Rangée d'un « + » : celle de son étape (sous-arbre) ou la suivante
+const spotRow = (p, rows) => rows.has(p.parent) ? rows.get(p.parent) + (p.sub ? 0 : 1) : p.y;
+
 // Sous-arbre d'une étape : l'étape posée à sa droite et toutes celles qui en descendent.
 function subTree(e) {
   const out = [], kids = p => prog.etapes.filter(q => q.parent === p.id);
@@ -5472,9 +5513,10 @@ function renderProg(st = pg) {
   const area = mini ? { x: px + 5, y: py + 5, w: pw - 10, h: ph - 10 } : { x: px + 9, y: py + 42, w: pw - 18, h: ph - 42 - 21 };
   // Grand écran : défilement limité entre la 1re case (en haut) et la dernière (en bas), « + » compris, avec un peu
   // d'espace sous la dernière pour pouvoir toucher le « + » ; si tout tient, l'arbre reste en haut, fixe.
+  const rows = progRows(mini ? prog.etapes : progEtapes(), mini || st.view ? null : st.selected);
   if (!mini) {
-    const all = progEtapes(), hid = hiddenSteps(all);
-    const ys = [...all.filter(e => !hid.has(e.id)).map(e => e.y), ...progSpots().filter(p => !hid.has(p.parent)).map(p => p.y)];
+    const hid = hiddenSteps(progEtapes());
+    const ys = [...rows.values(), ...progSpots().filter(p => !hid.has(p.parent)).map(p => spotRow(p, rows))];
     if (ys.length) {
       const max = -Math.min(...ys) * PROG_PITCH, min = Math.min(max, area.h - 26 - 30 - Math.max(...ys) * PROG_PITCH);
       st.pan.y = Math.max(min, Math.min(max, st.pan.y));
@@ -5498,7 +5540,10 @@ function renderProg(st = pg) {
   // centre de la racine ; bande du téléphone (st.horizontal) : arbre basculé, la suite des étapes va de gauche à droite
   const cx = st.horizontal ? area.x + 26 + st.pan.x : area.x + Math.floor(area.w / 2) + st.pan.x;
   const cy = st.horizontal ? area.y + Math.floor(area.h / 2) + st.pan.y : area.y + 26 + st.pan.y;
-  const center = e => st.horizontal ? [cx + e.y * PROG_PITCH, cy + e.x * PROG_PITCH] : [cx + e.x * PROG_PITCH, cy + e.y * PROG_PITCH];
+  const center = e => {   // étape ou « + »
+    const row = e.id ? rows.get(e.id) : spotRow(e, rows);
+    return st.horizontal ? [cx + row * PROG_PITCH, cy + e.x * PROG_PITCH] : [cx + e.x * PROG_PITCH, cy + row * PROG_PITCH];
+  };
   // Liens : trait blanc bordé de noir, d'un centre à l'autre (les étapes se dessinent par-dessus) ; étape liée à un
   // arbre de progression : petite barre d'expérience entre les deux étapes, remplie selon la progression de l'arbre
   // (depuis l'étape précédente)
@@ -5509,7 +5554,7 @@ function renderProg(st = pg) {
     if (!p) continue;
     const [x1, y1] = center(p), [x2, y2] = center(e), a = blockArbre(e);
     if (a) {
-      const h = x1 !== x2, dir = h ? Math.sign(x2 - x1) : Math.sign(y2 - y1), len = PROG_PITCH - PROG_NODE + 2, half = PROG_NODE / 2 - 1;
+      const h = x1 !== x2, dir = h ? Math.sign(x2 - x1) : Math.sign(y2 - y1), len = Math.abs(h ? x2 - x1 : y2 - y1) - PROG_NODE + 2, half = PROG_NODE / 2 - 1;
       const pct = arbreProgress(a), fill = Math.round((len - 2) * pct / 100);
       // barre de len pixels, du bord de l'étape précédente vers celui de l'étape (horizontale ou verticale)
       const bar = (o, l, w, c) => {   // o : décalage depuis le début, l : longueur, w : épaisseur (centrée), c : couleur
@@ -5586,7 +5631,7 @@ function renderProg(st = pg) {
   // souris sur une étape (même non sélectionnée) : son onglet « + » de sous-arbre apparaît aussi (pg.tabFor)
   const spots = mini ? [] : progSpots().filter(p => !hidden.has(p.parent));
   const tabE = !mini && !st.view && st.tabFor && st.tabFor !== st.selected && etapes.find(e => e.id === st.tabFor);
-  if (tabE && !progAt(tabE.x + 1, tabE.y) && !inSubTree(tabE, allEtapes)) spots.push({ x: tabE.x + 1, y: tabE.y, niveau: tabE.niveau + 1, parent: tabE.id, sub: true });
+  if (tabE && canSub(tabE, allEtapes)) spots.push({ x: tabE.x + 1, y: tabE.y, niveau: tabE.niveau + 1, parent: tabE.id, sub: true });
   spots.forEach((p, i) => {
     const key = 'plus' + i;
     if (p.sub) {   // sous-arbre : petit onglet collé au bord droit de l'étape (bout droit arrondi), un « + » dedans
@@ -5663,7 +5708,7 @@ function openProg() {
   pg.view = view;
   // arbre en cours : cadrage sur la prochaine étape à faire, en haut de la zone (centrée en largeur)
   const next = !view && nextEtape();
-  if (next) pg.pan = { x: 0, y: -next.y * PROG_PITCH };   // axe X figé : on ne fait que monter / descendre
+  if (next) pg.pan = { x: 0, y: -progRows(prog.etapes, pg.selected).get(next.id) * PROG_PITCH };   // axe X figé : on ne fait que monter / descendre
   pg.open = true;
   hideTooltip();
   canvas.hidden = true;
@@ -5709,6 +5754,8 @@ function createStep(spot) {
           item: items[Math.floor(Math.random() * items.length)], titre, description, parent: spot.parent };
         prog.etapes.push(etape);
         pg.selected = etape.id;
+        const root = parent && !spot.sub && parentSubRoot(etape);
+        if (root) openSubs.add(root.id);   // étape ajoutée dans un sous-arbre : il se déplie, pour la voir
         saveProg();
         showProg();
       };
@@ -5817,7 +5864,7 @@ function buildEtapePages() {
               for (const q of subTree(e)) if (!q.valide && !blockArbre(q)) q.valide = e.valide;
               // retour à l'Arbre de progression, sur l'étape suivante : à gauche si elle existe et n'est pas validée,
               // sinon à droite, sinon celle du dessous (s'il n'y en a aucune, l'étape validée reste sélectionnée)
-              const next = [[-1, 0], [1, 0], [0, 1]].map(([dx, dy]) => progAt(e.x + dx, e.y + dy)).find(q => q && !etapeDone(q));
+              const next = [[-1, 0], [1, 0], [0, 1]].map(([dx, dy]) => linkedAt(e, dx, dy)).find(q => q && !etapeDone(q));
               pg.selected = (next || e).id;
               saveProg();
               showToast({ title: 'Étape validée', text: fitText(e.titre, 150), sound: doneSound });
@@ -5852,8 +5899,8 @@ const swapEtapes = (moved, target) => shiftEtapes([target, moved]);
 // l'étape déplacée (chemin entre les deux dans l'arbre).
 // Insertion (lâchée juste au-dessus d'une étape) : l'étape déplacée quitte sa place et prend celle de la cible ; la cible
 // et toutes les étapes qui en partent descendent d'une rangée (numéros + 1). Si l'étape déplacée avait une suite, celle-ci
-// remonte à sa place. Travail sur une copie : en cas d'impossibilité (plusieurs branches sous l'étape déplacée,
-// chevauchement), décalage des contenus le long du chemin entre les deux, comme avant.
+// remonte à sa place. Travail sur une copie : en cas d'impossibilité (plusieurs branches sous l'étape déplacée),
+// décalage des contenus le long du chemin entre les deux, comme avant.
 function insertEtape(moved, target) {
   const tryInsert = () => {
     const list = JSON.parse(JSON.stringify(prog.etapes)), byId = id => list.find(q => q.id === id);
@@ -5869,16 +5916,11 @@ function insertEtape(moved, target) {
     const t = byId(target.id);
     if (!t) return null;
     const tsub = sub(t);
-    const blocked = tsub.some(q => list.some(o => !tsub.includes(o) && o.x === q.x && o.y === q.y + 1));
-    // la cible et sa suite descendent d'une rangée ; si elles heurtent d'autres étapes, toutes les rangées en dessous descendent
-    const down = blocked ? list.filter(q => q.y >= t.y) : tsub;
     const etape = { id: newId(), x: t.x, y: t.y, niveau: t.niveau, parent: t.parent };
     for (const f of ETAPE_FIELDS) if (m[f] !== undefined) etape[f] = m[f];
-    for (const q of down) { q.y++; q.niveau++; }
+    for (const q of tsub) { q.y++; q.niveau++; }
     t.parent = etape.id;
     list.push(etape);
-    const keys = new Set(list.map(q => q.x + ',' + q.y));
-    if (keys.size !== list.length) return null;   // deux étapes au même endroit : on renonce
     return { list, id: etape.id };
   };
   const done = tryInsert();
@@ -5951,8 +5993,8 @@ function renderMiniTree() {
   Object.assign(miniTree, { S, horizontal, home, w: home ? homeW : horizontal ? viewW() - 16 : MINI_W * S, h: horizontal ? MINI_W * S : viewH() - 16 });
   Object.assign(miniCanvas.style, { width: miniTree.w + 'px', height: miniTree.h + 'px', left: horizontal ? '8px' : '', right: horizontal ? '' : '8px' });
   if (!miniTree.framed) {   // à l'affichage : cadrage sur la prochaine étape à faire, en haut (à gauche sur téléphone)
-    const next = nextEtape();
-    miniTree.pan = !next ? { x: 0, y: 0 } : horizontal ? { x: -next.y * PROG_PITCH, y: -next.x * PROG_PITCH } : { x: 0, y: -next.y * PROG_PITCH };
+    const next = nextEtape(), nextRow = next && progRows(prog.etapes).get(next.id);
+    miniTree.pan = !next ? { x: 0, y: 0 } : horizontal ? { x: -nextRow * PROG_PITCH, y: 0 } : { x: 0, y: -nextRow * PROG_PITCH };
     miniTree.framed = true;
   }
   clampMiniPan();
@@ -5965,14 +6007,14 @@ function clampMiniPan() {
   if (!miniTree.horizontal) {   // colonne (ordinateur) : pas plus haut que la 1re étape, pas plus bas que la dernière ;
     miniTree.pan.x = 0;         // si tout tient dans la hauteur, l'arbre reste fixe (1re étape en haut)
     if (!prog.etapes.length) return;
-    const ys = prog.etapes.map(e => e.y), areaH = Math.floor(miniTree.h / miniTree.S) - 10;
+    const ys = [...progRows(prog.etapes).values()], areaH = Math.floor(miniTree.h / miniTree.S) - 10;
     const max = -Math.min(...ys) * PROG_PITCH, min = Math.min(max, areaH - 52 - Math.max(...ys) * PROG_PITCH);
     miniTree.pan.y = Math.max(min, Math.min(max, miniTree.pan.y));
     return;
   }
   miniTree.pan.y = 0;
   if (!prog.etapes.length) return;
-  const ys = prog.etapes.map(e => e.y), areaW = Math.floor(miniTree.w / miniTree.S) - 10;
+  const ys = [...progRows(prog.etapes).values()], areaW = Math.floor(miniTree.w / miniTree.S) - 10;
   const max = -Math.min(...ys) * PROG_PITCH, min = Math.min(max, areaW - 52 - Math.max(...ys) * PROG_PITCH);
   miniTree.pan.x = Math.max(min, Math.min(max, miniTree.pan.x));
 }
